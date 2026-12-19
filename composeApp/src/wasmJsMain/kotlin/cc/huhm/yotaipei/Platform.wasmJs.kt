@@ -9,20 +9,22 @@ private fun jsNow(): Double = js("Date.now()")
 
 private fun jsOrigin(): String = js("(window.location && window.location.origin) ? window.location.origin : ''")
 
-private fun jsQueryParam(name: String): String? = js("{ try { return new URLSearchParams(window.location.search).get(name); } catch (e) { return null; } }")
+private fun jsQueryParam(name: String): String? =
+    js("(function (n) { try { return new URLSearchParams(window.location.search).get(n); } catch (e) { return null; } })(name)")
 
 private fun jsUserAgent(): String = js("navigator.userAgent || ''")
 
 private fun jsOpen(url: String): Unit = js("{ try { window.open(url, '_blank', 'noopener'); } catch (e) { window.location.href = url; } }")
 
-private fun lsGet(key: String): String? = js("{ try { return window.localStorage.getItem(key); } catch (e) { return null; } }")
+private fun lsGet(key: String): String? =
+    js("(function (k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } })(key)")
 
 private fun lsSet(key: String, value: String): Unit = js("{ try { window.localStorage.setItem(key, value); } catch (e) { } }")
 
 private fun lsRemove(key: String): Unit = js("{ try { window.localStorage.removeItem(key); } catch (e) { } }")
 
-/** 開啟檔案選擇器 → 以 canvas 縮圖到 1024px → JPEG data URL */
-private fun jsPickImage(callback: (String?) -> Unit): Unit = js(
+/** 開啟檔案選擇器 → 以 canvas 縮圖到 1024px → JPEG data URL（取消時回傳空字串） */
+private fun jsPickImage(callback: (String) -> Unit): Unit = js(
     """{
     const input = document.createElement('input');
     input.type = 'file';
@@ -32,7 +34,7 @@ private fun jsPickImage(callback: (String?) -> Unit): Unit = js(
     input.addEventListener('change', () => {
         const file = input.files && input.files[0];
         input.remove();
-        if (!file) { callback(null); return; }
+        if (!file) { callback(''); return; }
         const url = URL.createObjectURL(file);
         const img = new Image();
         img.onload = () => {
@@ -50,7 +52,7 @@ private fun jsPickImage(callback: (String?) -> Unit): Unit = js(
             while (data.length > 800000 && q > 0.3) { q -= 0.15; data = canvas.toDataURL('image/jpeg', q); }
             callback(data);
         };
-        img.onerror = () => { URL.revokeObjectURL(url); callback(null); };
+        img.onerror = () => { URL.revokeObjectURL(url); callback(''); };
         img.src = url;
     });
     input.click();
@@ -86,7 +88,7 @@ actual fun createKeyValueStore(): KeyValueStore = LocalStorageStore()
 @Composable
 actual fun rememberImagePicker(onResult: (String?) -> Unit): () -> Unit {
     val callback = rememberUpdatedState(onResult)
-    return remember<() -> Unit> { { jsPickImage { data -> callback.value(data) } } }
+    return remember<() -> Unit> { { jsPickImage { data -> callback.value(data.ifEmpty { null }) } } }
 }
 
 @Composable
