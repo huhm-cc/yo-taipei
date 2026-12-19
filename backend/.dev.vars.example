@@ -1,4 +1,5 @@
 # 複製成 backend/.dev.vars 後填入，給 `npm run dev`（wrangler pages dev）與 `npm run cron:dev` 使用
+# 正式環境的金鑰放在 GitHub Secrets，由 web-deploy.yml 同步到 Cloudflare Pages 與 Cron Worker
 TURSO_DATABASE_URL=libsql://yotaipei-你的帳號.turso.io
 TURSO_AUTH_TOKEN=
 CWA_API_KEY=
