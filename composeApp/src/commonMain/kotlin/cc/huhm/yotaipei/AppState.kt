@@ -109,13 +109,13 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
 
     fun onSignedIn(acc: Account, token: String) {
         session.updateToken(token)
-        setAccount(acc)
+        updateAccount(acc)
         stack.clear()
         tab = Tab.Explore
         refreshBasics()
     }
 
-    fun setAccount(acc: Account) {
+    fun updateAccount(acc: Account) {
         account = acc
         session.accountJson = api.json.encodeToString(Account.serializer(), acc)
     }
@@ -138,7 +138,7 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
 
     fun refreshBasics() {
         if (!session.loggedIn) return
-        scope.launch { runCatching { api.me() }.onSuccess { setAccount(it.account); stats = it.stats } }
+        scope.launch { runCatching { api.me() }.onSuccess { updateAccount(it.account); stats = it.stats } }
         scope.launch { runCatching { api.meta() }.onSuccess { meta = it } }
         loadWeather()
     }

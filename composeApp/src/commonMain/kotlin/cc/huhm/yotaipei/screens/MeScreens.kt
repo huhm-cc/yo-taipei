@@ -136,7 +136,7 @@ fun EditProfileScreen(app: AppState) {
             app.act {
                 try {
                     val r = app.api.updateMe(name.trim(), bio.trim(), null)
-                    app.setAccount(r.account); app.stats = r.stats
+                    app.updateAccount(r.account); app.stats = r.stats
                     app.toast(app.tr("已儲存", "Saved"))
                     app.back()
                 } finally { busy = false }
