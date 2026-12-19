@@ -1,417 +1,461 @@
-package cc.huhm.yotaipei
+package cc.huhm.yotaipei.data
 
 import kotlinx.serialization.Serializable
-
-// ============ 與 Cloudflare API 對應的資料模型（欄位名稱需與 backend/src/mappers.js 一致） ============
-
-@Serializable
-data class ErrorBody(val error: String = "", val code: String? = null)
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 @Serializable
-data class District(
+data class ErrorBody(val error: String? = null, val code: String? = null)
+
+@Serializable
+data class OkResponse(val ok: Boolean = true)
+
+// ---------------- 會員 ----------------
+@Serializable
+data class Account(
     val id: String,
-    val nameZh: String,
-    val nameEn: String,
-    val lat: Double? = null,
-    val lng: Double? = null,
-)
-
-@Serializable
-data class MetroLineInfo(val id: String, val nameZh: String, val nameEn: String, val color: String)
-
-@Serializable
-data class Features(
-    val ai: Boolean = false,
-    val aiModel: String = "",
-    val cwa: Boolean = false,
-    val tdx: Boolean = false,
-    val autoApproveAds: Boolean = false,
-    val r2: Boolean = false,
-)
-
-@Serializable
-data class Meta(
-    val districts: List<District> = emptyList(),
-    val postTags: List<String> = emptyList(),
-    val stickers: List<String> = emptyList(),
-    val companions: List<String> = emptyList(),
-    val interests: List<String> = emptyList(),
-    val adCategories: List<String> = emptyList(),
-    val adPlans: List<Int> = listOf(7, 14, 30),
-    val metroLines: List<MetroLineInfo> = emptyList(),
-    val features: Features = Features(),
-)
-
-// ---------------- 氣象 ----------------
-@Serializable
-data class WeatherPeriod(
-    val start: String = "",
-    val end: String? = null,
-    val temperature: Double? = null,
-    val pop: Int? = null,
-    val weatherCode: String? = null,
-    val weatherDesc: String? = null,
-    val weatherDescEn: String? = null,
-    val category: String? = null,
-)
-
-@Serializable
-data class DistrictWeather(
-    val districtId: String,
-    val locationName: String = "",
-    val temperature: Double? = null,
-    val apparentTemperature: Double? = null,
-    val pop: Int? = null,
-    val humidity: Int? = null,
-    val comfortIndex: Int? = null,
-    val comfortDesc: String? = null,
-    val weatherCode: String? = null,
-    val weatherDesc: String? = null,
-    val weatherDescEn: String? = null,
-    val category: String = "cloudy",
-    val windSpeed: Double? = null,
-    val obsTemperature: Double? = null,
-    val obsHumidity: Int? = null,
-    val obsRainMm: Double? = null,
-    val obsStation: String? = null,
-    val obsTime: String? = null,
-    val forecast: List<WeatherPeriod> = emptyList(),
-    val source: String = "cwa",
-    val updatedAt: Long = 0,
-)
-
-@Serializable
-data class WeatherResponse(
-    val items: List<DistrictWeather> = emptyList(),
-    val updatedAt: Long = 0,
-    val source: String = "cwa",
-    val stale: Boolean = false,
-    val rainAlert: List<String> = emptyList(),
-)
-
-// ---------------- 景點 ----------------
-@Serializable
-data class SpotStats(val checkins: Int = 0, val favorites: Int = 0, val posts: Int = 0)
-
-@Serializable
-data class Spot(
-    val id: String,
-    val districtId: String,
-    val category: String,
-    val nameZh: String,
-    val nameEn: String,
-    val descZh: String = "",
-    val descEn: String = "",
-    val addressZh: String = "",
-    val addressEn: String = "",
-    val hoursZh: String = "",
-    val hoursEn: String = "",
-    val transportZh: String = "",
-    val transportEn: String = "",
-    val tags: List<String> = emptyList(),
-    val indoor: Boolean = false,
-    val lat: Double? = null,
-    val lng: Double? = null,
-    val icon: String = "pin",
-    val rating: Double = 0.0,
-    val priceLevel: Int = 0,
-    val isFavorite: Boolean = false,
-    val checkedIn: Boolean = false,
-    val stats: SpotStats? = null,
-)
-
-@Serializable
-data class SpotList(val items: List<Spot> = emptyList())
-
-@Serializable
-data class FavoriteBody(val spotId: String)
-
-@Serializable
-data class FavoriteResult(val ok: Boolean = true, val spotId: String = "", val isFavorite: Boolean = false)
-
-@Serializable
-data class CheckinBody(val spotId: String)
-
-@Serializable
-data class CheckinResult(
-    val ok: Boolean = true,
-    val alreadyToday: Boolean = false,
-    val districtId: String = "",
-    val badgeUnlocked: String? = null,
-)
-
-@Serializable
-data class EventItem(
-    val id: String,
-    val districtId: String,
-    val titleZh: String,
-    val titleEn: String,
-    val descZh: String = "",
-    val descEn: String = "",
-    val venueZh: String = "",
-    val venueEn: String = "",
-    val startDate: String = "",
-    val endDate: String = "",
-    val tags: List<String> = emptyList(),
-)
-
-@Serializable
-data class EventList(val items: List<EventItem> = emptyList())
-
-// ---------------- 個人 ----------------
-@Serializable
-data class MeStats(
-    val posts: Int = 0,
-    val favorites: Int = 0,
-    val badges: Int = 0,
-    val itineraries: Int = 0,
-    val checkins: Int = 0,
-    val ads: Int = 0,
-)
-
-@Serializable
-data class Me(val userId: String = "", val nickname: String = "", val stats: MeStats = MeStats())
-
-@Serializable
-data class NicknameBody(val nickname: String)
-
-@Serializable
-data class NicknameResult(val userId: String = "", val nickname: String = "")
-
-// ---------------- 動態牆 ----------------
-@Serializable
-data class Post(
-    val id: String,
-    val nickname: String = "",
-    val title: String = "",
-    val content: String = "",
-    val districtId: String = "",
-    val tag: String = "checkin",
-    val sticker: String? = null,
-    val imageUrl: String? = null,
-    val spotId: String? = null,
-    val spotNameZh: String? = null,
-    val spotNameEn: String? = null,
-    val likeCount: Int = 0,
-    val commentCount: Int = 0,
-    val liked: Boolean = false,
-    val isMine: Boolean = false,
+    val username: String,
+    val displayName: String,
+    val bio: String = "",
+    val email: String = "",
+    val lang: String = "zh",
+    val isAdmin: Boolean = false,
     val createdAt: Long = 0,
 )
 
 @Serializable
-data class PostPage(val items: List<Post> = emptyList(), val nextCursor: String? = null)
+data class AuthResponse(val token: String, val account: Account)
 
 @Serializable
-data class NewPost(
-    val title: String,
-    val content: String,
-    val districtId: String,
-    val tag: String,
-    val sticker: String? = null,
-    val imageUrl: String? = null,
-    val spotId: String? = null,
-)
+data class AccountStats(val posts: Int = 0, val followers: Int = 0, val following: Int = 0, val checkins: Int = 0, val favorites: Int = 0)
 
 @Serializable
-data class LikeResult(val liked: Boolean = false, val likeCount: Int = 0)
+data class MeResponse(val account: Account, val stats: AccountStats = AccountStats())
 
+// ---------------- Meta ----------------
 @Serializable
-data class Comment(
-    val id: String,
-    val postId: String = "",
-    val nickname: String = "",
-    val content: String = "",
-    val isMine: Boolean = false,
-    val createdAt: Long = 0,
-)
+data class District(val id: String, val nameZh: String, val nameEn: String, val lat: Double? = null, val lng: Double? = null)
 
-@Serializable
-data class CommentList(val items: List<Comment> = emptyList())
-
-@Serializable
-data class NewComment(val content: String)
-
-@Serializable
-data class OkResult(val ok: Boolean = true)
-
-@Serializable
-data class UploadBody(val dataUrl: String)
-
-@Serializable
-data class UploadResult(val id: String = "", val url: String = "", val size: Int = 0, val mime: String = "")
-
-// ---------------- AI 行程 ----------------
-@Serializable
-data class PlanRequest(val days: Int, val companion: String, val interests: List<String>, val lang: String)
-
-@Serializable
-data class PlanItem(
-    val time: String = "09:00",
-    val spotId: String? = null,
-    val nameZh: String = "",
-    val nameEn: String = "",
-    val districtId: String = "",
-    val category: String = "attraction",
-    val durationMin: Int = 60,
-    val indoor: Boolean = false,
-    val noteZh: String = "",
-    val noteEn: String = "",
-)
-
-@Serializable
-data class PlanDay(
-    val day: Int = 1,
-    val titleZh: String = "",
-    val titleEn: String = "",
-    val items: List<PlanItem> = emptyList(),
-)
-
-@Serializable
-data class Plan(
-    val days: List<PlanDay> = emptyList(),
-    val source: String = "rules",
-    val model: String? = null,
-    val summaryZh: String = "",
-    val summaryEn: String = "",
-    val rainAware: Boolean = false,
-    val generatedAt: Long = 0,
-    val fallbackReason: String? = null,
-    val avgPop: Int? = null,
-)
-
-@Serializable
-data class Itinerary(
-    val id: String,
-    val title: String = "",
-    val days: Int = 1,
-    val companion: String = "solo",
-    val interests: List<String> = emptyList(),
-    val source: String = "rules",
-    val plan: Plan = Plan(),
-    val createdAt: Long = 0,
-    val updatedAt: Long = 0,
-)
-
-@Serializable
-data class ItineraryList(val items: List<Itinerary> = emptyList())
-
-@Serializable
-data class SaveItinerary(
-    val title: String,
-    val companion: String,
-    val interests: List<String>,
-    val plan: Plan,
-)
-
-@Serializable
-data class UpdateItinerary(val title: String, val plan: Plan)
-
-// ---------------- 優惠券 / 徽章 ----------------
-@Serializable
-data class Coupon(
-    val id: String,
-    val merchantZh: String = "",
-    val merchantEn: String = "",
-    val districtId: String = "",
-    val spotId: String? = null,
-    val titleZh: String = "",
-    val titleEn: String = "",
-    val descZh: String = "",
-    val descEn: String = "",
-    val discountLabel: String = "",
-    val validUntil: String = "",
-    val stock: Int = 0,
-    val redeemed: Boolean = false,
-    val code: String? = null,
-    val redeemedAt: Long? = null,
-)
-
-@Serializable
-data class CouponList(val items: List<Coupon> = emptyList())
-
-@Serializable
-data class RedeemResult(
-    val couponId: String = "",
-    val code: String = "",
-    val redeemedAt: Long = 0,
-    val alreadyRedeemed: Boolean = false,
-    val badgeUnlocked: String? = null,
-)
-
-@Serializable
-data class Badge(
-    val districtId: String,
-    val unlocked: Boolean = false,
-    val source: String? = null,
-    val unlockedAt: Long? = null,
-)
-
-@Serializable
-data class BadgeList(val items: List<Badge> = emptyList(), val unlockedCount: Int = 0, val total: Int = 12)
-
-// ---------------- 免費廣告刊登 ----------------
-@Serializable
-data class Ad(
-    val id: String,
-    val merchantName: String = "",
-    val districtId: String = "",
-    val category: String = "food",
-    val headline: String = "",
-    val description: String = "",
-    val imageUrl: String? = null,
-    val linkUrl: String? = null,
-    val phone: String? = null,
-    val offerText: String? = null,
-    val planDays: Int = 14,
-    val status: String = "pending",
-    val startsAt: Long? = null,
-    val endsAt: Long? = null,
-    val impressions: Int = 0,
-    val clicks: Int = 0,
-    val createdAt: Long = 0,
-    val reviewNote: String? = null,
-    val contactEmail: String? = null,
-)
-
-@Serializable
-data class AdList(val items: List<Ad> = emptyList())
-
-@Serializable
-data class NewAd(
-    val merchantName: String,
-    val districtId: String,
-    val category: String,
-    val headline: String,
-    val description: String,
-    val imageUrl: String? = null,
-    val linkUrl: String? = null,
-    val phone: String? = null,
-    val offerText: String? = null,
-    val contactEmail: String,
-    val planDays: Int,
-)
-
-@Serializable
-data class AdClick(val ok: Boolean = true, val linkUrl: String? = null)
-
-@Serializable
-data class ReviewBody(val action: String, val note: String? = null)
-
-// ---------------- 交通 ----------------
 @Serializable
 data class MetroLine(
     val id: String,
-    val nameZh: String = "",
-    val nameEn: String = "",
-    val color: String = "#888888",
+    val nameZh: String,
+    val nameEn: String,
+    val color: String = "",
     val status: String = "unknown",
     val messageZh: String? = null,
     val messageEn: String? = null,
 )
 
 @Serializable
-data class MetroBoardItem(
+data class AreaRef(val id: String, val nameZh: String, val nameEn: String)
+
+@Serializable
+data class ThemeRef(val id: String, val titleZh: String, val titleEn: String, val count: Int = 0)
+
+@Serializable
+data class Features(val ai: Boolean = false, val aiModel: String = "", val cwa: Boolean = false, val tdx: Boolean = false)
+
+@Serializable
+data class Meta(
+    val districts: List<District> = emptyList(),
+    val metroLines: List<MetroLine> = emptyList(),
+    val areas: List<AreaRef> = emptyList(),
+    val themes: List<ThemeRef> = emptyList(),
+    val adCategories: List<String> = emptyList(),
+    val adPlans: List<Int> = emptyList(),
+    val features: Features = Features(),
+)
+
+// ---------------- 天氣 ----------------
+@Serializable
+data class ForecastSlot(
+    val start: String = "",
+    val end: String? = null,
+    val temperature: Double? = null,
+    val pop: Int? = null,
+    val weatherCode: String? = null,
+    val weatherDesc: String? = null,
+)
+
+@Serializable
+data class Weather(
+    val districtId: String,
+    val locationName: String = "",
+    val temperature: Double? = null,
+    val apparentTemperature: Double? = null,
+    val pop: Int? = null,
+    val humidity: Int? = null,
+    val comfortDesc: String? = null,
+    val weatherCode: String? = null,
+    val weatherDesc: String? = null,
+    val weatherDescEn: String? = null,
+    val category: String? = null,
+    val windSpeed: Double? = null,
+    val obsTemperature: Double? = null,
+    val obsRainMm: Double? = null,
+    val forecast: List<ForecastSlot> = emptyList(),
+    val updatedAt: Long = 0,
+)
+
+@Serializable
+data class WeatherResponse(val items: List<Weather> = emptyList(), val updatedAt: Long = 0, val stale: Boolean = false, val rainAlert: List<String> = emptyList())
+
+// ---------------- 店家 ----------------
+@Serializable
+data class MrtRef(val stationId: String = "", val nameZh: String = "", val nameEn: String = "", val lineIds: List<String> = emptyList(), val distanceM: Int = 0)
+
+@Serializable
+data class StallStatus(val openToday: Boolean? = null, val queue: String? = null, val reports: Int = 0, val lastAt: Long? = null)
+
+@Serializable
+data class Place(
+    val id: String,
+    val source: String = "",
+    val name: String,
+    val nameEn: String? = null,
+    val typeLabel: String = "",
+    val category: String = "",
+    val grp: String = "",
+    val districtId: String? = null,
+    val address: String? = null,
+    val phone: String? = null,
+    val hours: String? = null,
+    val website: String? = null,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val tags: List<String> = emptyList(),
+    val budget: Int? = null,
+    val descZh: String = "",
+    val descEn: String = "",
+    val info: JsonObject = JsonObject(emptyMap()),
+    val marketId: String? = null,
+    val openNow: Boolean? = null,
+    val distanceM: Int? = null,
+    val mrt: MrtRef? = null,
+    val area: AreaRef? = null,
+    val status: StallStatus? = null,
+) {
+    fun infoText(key: String): String? = (info[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+}
+
+@Serializable
+data class PlaceList(val items: List<Place> = emptyList(), val total: Int = 0)
+
+@Serializable
+data class ClosureNote(val note: String? = null, val at: Long = 0)
+
+@Serializable
+data class ReportSummary(
+    val openToday: Boolean? = null,
+    val openReports: Int = 0,
+    val closedReports: Int = 0,
+    val queue: String? = null,
+    val queueReports: Int = 0,
+    val closureNote: ClosureNote? = null,
+    val lastReportAt: Long? = null,
+    val tags: List<String> = emptyList(),
+)
+
+@Serializable
+data class MiniThread(val id: String, val content: String = "", val createdAt: Long = 0, val username: String = "", val displayName: String = "")
+
+@Serializable
+data class PlaceDetail(val place: Place, val reports: ReportSummary = ReportSummary(), val favorite: Boolean = false, val threads: List<MiniThread> = emptyList())
+
+@Serializable
+data class ReportResponse(val ok: Boolean = true, val reports: ReportSummary = ReportSummary())
+
+@Serializable
+data class FavoriteResponse(val favorite: Boolean = false)
+
+@Serializable
+data class IdResponse(val id: String = "", val duplicate: Boolean = false)
+
+@Serializable
+data class ThemeList(val items: List<ThemeRef> = emptyList())
+
+@Serializable
+data class PlaceSuggestion(val id: String, val name: String, val address: String? = null, val category: String = "")
+
+@Serializable
+data class SuggestList(val items: List<PlaceSuggestion> = emptyList())
+
+@Serializable
+data class Shelter(
+    val id: String,
+    val kind: String = "",
+    val nameZh: String,
+    val nameEn: String = "",
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val noteZh: String = "",
+    val noteEn: String = "",
+    val distanceM: Int? = null,
+)
+
+@Serializable
+data class RainResponse(val shelters: List<Shelter> = emptyList(), val places: List<Place> = emptyList())
+
+// ---------------- 串文 ----------------
+@Serializable
+data class Author(val id: String = "", val username: String = "", val displayName: String = "")
+
+@Serializable
+data class PlaceRef(val id: String, val name: String = "", val address: String? = null)
+
+@Serializable
+data class RepostInfo(val username: String = "", val displayName: String = "", val at: Long = 0)
+
+@Serializable
+data class ThreadPost(
+    val id: String,
+    val author: Author = Author(),
+    val content: String = "",
+    val hidden: Boolean = false,
+    val imageUrl: String? = null,
+    val place: PlaceRef? = null,
+    val placeText: String? = null,
+    val parentId: String? = null,
+    val rootId: String? = null,
+    val likeCount: Int = 0,
+    val replyCount: Int = 0,
+    val repostCount: Int = 0,
+    val likedByMe: Boolean = false,
+    val repostedByMe: Boolean = false,
+    val mine: Boolean = false,
+    val createdAt: Long = 0,
+    val quote: ThreadPost? = null,
+    val repostedBy: RepostInfo? = null,
+    val feedId: String? = null,
+    val firstReply: ThreadPost? = null,
+)
+
+@Serializable
+data class ThreadList(val items: List<ThreadPost> = emptyList(), val nextBefore: Long? = null)
+
+@Serializable
+data class ThreadDetail(val thread: ThreadPost, val ancestors: List<ThreadPost> = emptyList(), val replies: List<ThreadPost> = emptyList())
+
+@Serializable
+data class MatchedPlace(val id: String, val name: String)
+
+@Serializable
+data class CreateThreadResponse(val thread: ThreadPost, val matchedPlace: MatchedPlace? = null)
+
+@Serializable
+data class LikeResponse(val liked: Boolean = false, val likeCount: Int = 0)
+
+@Serializable
+data class RepostResponse(val reposted: Boolean = false, val repostCount: Int = 0)
+
+@Serializable
+data class FollowResponse(val following: Boolean = false, val followers: Int = 0)
+
+@Serializable
+data class Profile(
+    val id: String = "",
+    val username: String,
+    val displayName: String,
+    val bio: String = "",
+    val createdAt: Long = 0,
+    val followers: Int = 0,
+    val following: Int = 0,
+    val followedByMe: Boolean = false,
+    val isMe: Boolean = false,
+)
+
+@Serializable
+data class ProfileResponse(val profile: Profile, val items: List<ThreadPost> = emptyList(), val nextBefore: Long? = null)
+
+@Serializable
+data class UserRef(val username: String, val displayName: String = "", val bio: String = "")
+
+@Serializable
+data class UserList(val items: List<UserRef> = emptyList())
+
+@Serializable
+data class UploadResponse(val id: String, val url: String)
+
+// ---------------- 指南 ----------------
+@Serializable
+data class Article(
+    val id: String,
+    val titleZh: String,
+    val titleEn: String,
+    val district: String = "",
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val excerptZh: String = "",
+    val excerptEn: String = "",
+    val bodyZh: String = "",
+    val bodyEn: String = "",
+    val places: List<Place> = emptyList(),
+)
+
+@Serializable
+data class ArticleList(val items: List<Article> = emptyList())
+
+@Serializable
+data class NightMarket(
+    val id: String,
+    val district: String = "",
+    val nameZh: String,
+    val nameEn: String = "",
+    val lat: Double = 0.0,
+    val lng: Double = 0.0,
+    val hours: String = "",
+    val mrt: String = "",
+    val stallCount: Int = 0,
+    val distanceM: Int? = null,
+)
+
+@Serializable
+data class NightMarketList(val items: List<NightMarket> = emptyList())
+
+@Serializable
+data class Hotspot(val id: String, val name: String)
+
+@Serializable
+data class NightMarketDetail(val market: NightMarket, val stalls: List<Place> = emptyList(), val hotspots: List<Hotspot> = emptyList())
+
+@Serializable
+data class Facility(
+    val id: String,
+    val name: String,
+    val nameEn: String? = null,
+    val address: String? = null,
+    val district: String? = null,
+    val lat: Double? = null,
+    val lng: Double? = null,
+    val hours: String? = null,
+    val info: JsonObject = JsonObject(emptyMap()),
+    val distanceM: Int? = null,
+    val openNow: Boolean? = null,
+) {
+    fun infoText(key: String): String? = (info[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() && it != "0" && it != "false" }
+}
+
+@Serializable
+data class FacilityResponse(
+    val type: String = "",
+    val items: List<Facility> = emptyList(),
+    val total: Int = 0,
+    val note: String? = null,
+    val source: String? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class EmergencyNumber(val number: String, val labelZh: String, val labelEn: String)
+
+@Serializable
+data class Hospital(val id: String, val nameZh: String, val nameEn: String, val address: String = "", val phone: String = "", val lat: Double? = null, val lng: Double? = null)
+
+@Serializable
+data class LostFound(val titleZh: String, val titleEn: String, val bodyZh: String, val bodyEn: String, val phone: String = "")
+
+@Serializable
+data class HelpPhrase(val id: String, val zh: String, val en: String, val ja: String, val ko: String)
+
+@Serializable
+data class SosResponse(
+    val numbers: List<EmergencyNumber> = emptyList(),
+    val hospitals: List<Hospital> = emptyList(),
+    val lostFound: List<LostFound> = emptyList(),
+    val phrases: List<HelpPhrase> = emptyList(),
+)
+
+@Serializable
+data class TaxRefund(val stepsZh: List<String> = emptyList(), val stepsEn: List<String> = emptyList(), val noteZh: String = "", val noteEn: String = "", val link: String = "")
+
+@Serializable
+data class Souvenir(
+    val id: String,
+    val nameZh: String,
+    val nameEn: String,
+    val storageZh: String = "",
+    val storageEn: String = "",
+    val shelfZh: String = "",
+    val shelfEn: String = "",
+    val tipZh: String = "",
+    val tipEn: String = "",
+)
+
+@Serializable
+data class ShoppingResponse(
+    val taxRefund: TaxRefund = TaxRefund(),
+    val stores: List<Place> = emptyList(),
+    val souvenirs: List<Souvenir> = emptyList(),
+    val souvenirShops: List<Place> = emptyList(),
+)
+
+@Serializable
+data class Flight(
+    val airport: String = "",
+    val flight: String = "",
+    val airlineId: String = "",
+    val destination: String = "",
+    val terminal: String? = null,
+    val gate: String? = null,
+    val scheduled: String? = null,
+    val estimated: String? = null,
+    val remark: String = "",
+)
+
+@Serializable
+data class StepText(val time: String = "", val zh: String = "", val en: String = "")
+
+@Serializable
+data class NoteText(val zh: String = "", val en: String = "")
+
+@Serializable
+data class IntownStation(val id: String, val nameZh: String, val nameEn: String, val open: String, val close: String)
+
+@Serializable
+data class Intown(val stations: List<IntownStation> = emptyList(), val rulesZh: List<String> = emptyList(), val rulesEn: List<String> = emptyList())
+
+@Serializable
+data class DeparturePlan(
+    val airport: String = "TPE",
+    val flight: Flight? = null,
+    val departAt: Long = 0,
+    val leaveBy: Long = 0,
+    val leaveByText: String = "",
+    val steps: List<StepText> = emptyList(),
+    val notes: List<NoteText> = emptyList(),
+    val intown: Intown = Intown(),
+)
+
+@Serializable
+data class Parking(
+    val id: String,
+    val nameZh: String = "",
+    val nameEn: String = "",
+    val total: Int = 0,
+    val free: Int = 0,
+    val occupancy: Int = 0,
+    val distanceM: Int? = null,
+)
+
+@Serializable
+data class CrowdTip(val zh: String, val en: String, val action: String = "")
+
+@Serializable
+data class CrowdResponse(
+    val district: String? = null,
+    val weather: Weather? = null,
+    val parking: List<Parking> = emptyList(),
+    val busyIndex: Int? = null,
+    val peak: Boolean = false,
+    val rainy: Boolean = false,
+    val tips: List<CrowdTip> = emptyList(),
+)
+
+// ---------------- 交通 ----------------
+@Serializable
+data class TrainEta(
     val lineId: String = "",
     val stationId: String = "",
     val stationZh: String = "",
@@ -419,21 +463,25 @@ data class MetroBoardItem(
     val destinationZh: String = "",
     val destinationEn: String = "",
     val etaMin: Int? = null,
-    val updatedAt: String? = null,
 )
 
 @Serializable
-data class MetroResponse(
-    val lines: List<MetroLine> = emptyList(),
-    val board: List<MetroBoardItem> = emptyList(),
-    val source: String = "static",
-    val updatedAt: Long = 0,
-    val messageZh: String? = null,
-    val messageEn: String? = null,
-)
+data class MetroResponse(val lines: List<MetroLine> = emptyList(), val board: List<TrainEta> = emptyList(), val messageZh: String? = null, val messageEn: String? = null, val updatedAt: Long = 0)
 
 @Serializable
-data class BusEta(
+data class LineStation(val id: String, val nameZh: String, val nameEn: String = "", val lat: Double? = null, val lng: Double? = null)
+
+@Serializable
+data class LineWithStations(val id: String, val nameZh: String, val nameEn: String, val color: String = "", val stations: List<LineStation> = emptyList())
+
+@Serializable
+data class LinesResponse(val lines: List<LineWithStations> = emptyList())
+
+@Serializable
+data class StationBoard(val station: String = "", val board: List<TrainEta> = emptyList(), val lines: List<MetroLine> = emptyList(), val updatedAt: Long = 0)
+
+@Serializable
+data class BusStop(
     val stopZh: String = "",
     val stopEn: String = "",
     val direction: Int = 0,
@@ -445,30 +493,112 @@ data class BusEta(
 )
 
 @Serializable
-data class BusResponse(
-    val route: String = "",
-    val items: List<BusEta> = emptyList(),
-    val source: String = "",
-    val updatedAt: Long = 0,
-    val messageZh: String? = null,
-    val messageEn: String? = null,
-)
+data class BusEta(val route: String = "", val items: List<BusStop> = emptyList(), val messageZh: String? = null, val messageEn: String? = null)
 
 @Serializable
 data class YouBikeStation(
-    val id: String = "",
+    val id: String,
     val nameZh: String = "",
     val nameEn: String = "",
-    val districtZh: String = "",
     val addressZh: String = "",
     val total: Int = 0,
     val rent: Int = 0,
     val ret: Int = 0,
     val lat: Double = 0.0,
     val lng: Double = 0.0,
-    val active: Boolean = true,
-    val updatedAt: String? = null,
+    val distanceM: Int? = null,
 )
 
 @Serializable
-data class YouBikeResponse(val items: List<YouBikeStation> = emptyList(), val source: String = "", val updatedAt: Long = 0)
+data class YouBikeResponse(val items: List<YouBikeStation> = emptyList())
+
+// ---------------- 打卡與旅程 ----------------
+@Serializable
+data class Checkin(val id: String, val placeId: String? = null, val label: String, val lat: Double? = null, val lng: Double? = null, val createdAt: Long = 0)
+
+@Serializable
+data class CheckinList(val items: List<Checkin> = emptyList())
+
+@Serializable
+data class Trip(val id: String, val title: String, val from: Long = 0, val to: Long = 0, val cardUrl: String = "", val shareUrl: String = "")
+
+@Serializable
+data class TripList(val items: List<Trip> = emptyList())
+
+@Serializable
+data class TripPoint(val label: String, val lat: Double? = null, val lng: Double? = null, val at: Long = 0)
+
+@Serializable
+data class TripPublic(val id: String, val title: String, val author: String = "", val username: String = "", val from: Long = 0, val to: Long = 0, val points: List<TripPoint> = emptyList())
+
+// ---------------- AI 行程 ----------------
+@Serializable
+data class PlanItem(
+    val time: String = "09:00",
+    val spotId: String? = null,
+    val nameZh: String = "",
+    val nameEn: String = "",
+    val districtId: String = "",
+    val category: String = "",
+    val durationMin: Int = 0,
+    val indoor: Boolean = false,
+    val noteZh: String = "",
+    val noteEn: String = "",
+)
+
+@Serializable
+data class PlanDay(val day: Int = 1, val titleZh: String = "", val titleEn: String = "", val items: List<PlanItem> = emptyList())
+
+@Serializable
+data class Plan(
+    val days: List<PlanDay> = emptyList(),
+    val source: String = "rules",
+    val model: String? = null,
+    val summaryZh: String = "",
+    val summaryEn: String = "",
+    val rainAware: Boolean = false,
+    val generatedAt: Long = 0,
+    val fallbackReason: String? = null,
+)
+
+@Serializable
+data class SavedItinerary(
+    val id: String,
+    val title: String,
+    val days: Int = 0,
+    val companion: String = "solo",
+    val interests: List<String> = emptyList(),
+    val plan: Plan = Plan(),
+    val source: String = "rules",
+    val updatedAt: Long = 0,
+)
+
+@Serializable
+data class ItineraryList(val items: List<SavedItinerary> = emptyList())
+
+// ---------------- 廣告 ----------------
+@Serializable
+data class Ad(
+    val id: String,
+    val merchantName: String,
+    val districtId: String = "",
+    val category: String = "",
+    val headline: String = "",
+    val description: String = "",
+    val imageUrl: String? = null,
+    val linkUrl: String? = null,
+    val phone: String? = null,
+    val address: String? = null,
+    val offerText: String? = null,
+    val planDays: Int = 0,
+    val status: String = "",
+    val endsAt: Long? = null,
+    val impressions: Int = 0,
+    val clicks: Int = 0,
+    val createdAt: Long = 0,
+    val reviewNote: String? = null,
+    val contactEmail: String? = null,
+)
+
+@Serializable
+data class AdList(val items: List<Ad> = emptyList())

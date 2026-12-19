@@ -1,41 +1,36 @@
-package cc.huhm.yotaipei
+package cc.huhm.yotaipei.data
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import kotlin.random.Random
+import cc.huhm.yotaipei.KeyValueStore
+import cc.huhm.yotaipei.Lang
+import cc.huhm.yotaipei.defaultApiBase
 
-/** 使用者偏好與匿名裝置身分（存在本機） */
+/** 登入狀態與偏好（存在本機） */
 class Session(private val store: KeyValueStore) {
-    val userId: String
-    val userKey: String
+    var token by mutableStateOf(store.get(KEY_TOKEN).orEmpty())
+        private set
+    var lang by mutableStateOf(if (store.get(KEY_LANG) == "en") Lang.EN else Lang.ZH)
+        private set
+    var dark by mutableStateOf(store.get(KEY_DARK) == "1")
+        private set
+    var lastLat by mutableStateOf(store.get(KEY_LAT)?.toDoubleOrNull())
+        private set
+    var lastLng by mutableStateOf(store.get(KEY_LNG)?.toDoubleOrNull())
+        private set
+    var accountJson: String?
+        get() = store.get(KEY_ACCOUNT)
+        set(value) { if (value == null) store.remove(KEY_ACCOUNT) else store.put(KEY_ACCOUNT, value) }
 
-    var lang by mutableStateOf(Lang.ZH)
-        private set
-    var dark by mutableStateOf(false)
-        private set
-    var apiBaseOverride by mutableStateOf("")
-        private set
-    var adminToken by mutableStateOf("")
-        private set
-    var nickname by mutableStateOf("")
-        private set
-    var rainPromptDismissedAt by mutableStateOf(0L)
-        private set
+    val apiBase: String get() = defaultApiBase().trimEnd('/')
 
-    init {
-        userId = store.get(KEY_ID) ?: ("yt-" + randomHex(20)).also { store.put(KEY_ID, it) }
-        userKey = store.get(KEY_SECRET) ?: randomHex(40).also { store.put(KEY_SECRET, it) }
-        lang = if (store.get(KEY_LANG) == Lang.EN.code) Lang.EN else Lang.ZH
-        dark = store.get(KEY_DARK) == "1"
-        apiBaseOverride = store.get(KEY_API).orEmpty()
-        adminToken = store.get(KEY_ADMIN).orEmpty()
-        nickname = store.get(KEY_NICK).orEmpty()
-        rainPromptDismissedAt = store.get(KEY_RAIN)?.toLongOrNull() ?: 0L
+    val loggedIn: Boolean get() = token.isNotBlank()
+
+    fun updateToken(value: String?) {
+        token = value.orEmpty()
+        if (value.isNullOrBlank()) store.remove(KEY_TOKEN) else store.put(KEY_TOKEN, value)
     }
-
-    val apiBase: String
-        get() = apiBaseOverride.trim().ifEmpty { defaultApiBase() }.trimEnd('/')
 
     fun updateLang(value: Lang) {
         lang = value
@@ -47,40 +42,22 @@ class Session(private val store: KeyValueStore) {
         store.put(KEY_DARK, if (value) "1" else "0")
     }
 
-    fun updateApiBase(value: String) {
-        apiBaseOverride = value.trim()
-        if (apiBaseOverride.isEmpty()) store.remove(KEY_API) else store.put(KEY_API, apiBaseOverride)
+    fun updateLocation(lat: Double, lng: Double) {
+        lastLat = lat
+        lastLng = lng
+        store.put(KEY_LAT, lat.toString())
+        store.put(KEY_LNG, lng.toString())
     }
 
-    fun updateAdminToken(value: String) {
-        adminToken = value.trim()
-        if (adminToken.isEmpty()) store.remove(KEY_ADMIN) else store.put(KEY_ADMIN, adminToken)
-    }
-
-    fun updateNickname(value: String) {
-        nickname = value
-        store.put(KEY_NICK, value)
-    }
-
-    fun dismissRainPrompt() {
-        rainPromptDismissedAt = nowMillis()
-        store.put(KEY_RAIN, rainPromptDismissedAt.toString())
-    }
+    fun get(key: String): String? = store.get("x.$key")
+    fun put(key: String, value: String) = store.put("x.$key", value)
 
     private companion object {
-        const val KEY_ID = "user_id"
-        const val KEY_SECRET = "user_key"
+        const val KEY_TOKEN = "session_token"
+        const val KEY_ACCOUNT = "account_json"
         const val KEY_LANG = "lang"
         const val KEY_DARK = "dark"
-        const val KEY_API = "api_base"
-        const val KEY_ADMIN = "admin_token"
-        const val KEY_NICK = "nickname"
-        const val KEY_RAIN = "rain_prompt"
-
-        fun randomHex(length: Int): String {
-            val chars = "0123456789abcdef"
-            val r = Random(nowMillis() xor Random.nextLong())
-            return buildString { repeat(length) { append(chars[r.nextInt(chars.length)]) } }
-        }
+        const val KEY_LAT = "last_lat"
+        const val KEY_LNG = "last_lng"
     }
 }

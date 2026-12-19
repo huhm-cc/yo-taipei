@@ -1,15 +1,11 @@
-@file:OptIn(ExperimentalLayoutApi::class)
+package cc.huhm.yotaipei.screens
 
-package cc.huhm.yotaipei
-
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,472 +15,353 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.outlined.Casino
+import androidx.compose.material.icons.outlined.Collections
+import androidx.compose.material.icons.outlined.Map
+import androidx.compose.material.icons.outlined.MyLocation
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Store
+import androidx.compose.material.icons.outlined.BeachAccess
+import androidx.compose.material.icons.outlined.Autorenew
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Job
+import cc.huhm.yotaipei.AppState
+import cc.huhm.yotaipei.Route
+import cc.huhm.yotaipei.data.Ad
+import cc.huhm.yotaipei.data.CrowdResponse
+import cc.huhm.yotaipei.data.Weather
+import cc.huhm.yotaipei.districtName
+import cc.huhm.yotaipei.formatTemp
+import cc.huhm.yotaipei.lang
+import cc.huhm.yotaipei.openExternalUrl
+import cc.huhm.yotaipei.pick
+import cc.huhm.yotaipei.t
+import cc.huhm.yotaipei.ui.Chip
+import cc.huhm.yotaipei.ui.ChipRow
+import cc.huhm.yotaipei.ui.EmptyState
+import cc.huhm.yotaipei.ui.ErrorState
+import cc.huhm.yotaipei.ui.Field
+import cc.huhm.yotaipei.ui.Hairline
+import cc.huhm.yotaipei.ui.LineColors
+import cc.huhm.yotaipei.ui.Loading
+import cc.huhm.yotaipei.ui.Tag
+import cc.huhm.yotaipei.ui.TextAction
+import cc.huhm.yotaipei.ui.Yo
+import cc.huhm.yotaipei.ui.YoCard
 import kotlinx.coroutines.delay
-import kotlin.coroutines.cancellation.CancellationException
-import kotlin.math.roundToInt
 
-// ======================================================================
-//  探索首頁：互動像素台北地圖 + 景點 / 美食 / 住宿 / 活動圖鑑
-// ======================================================================
+private data class Filter(val id: String, val zh: String, val en: String, val params: Map<String, String>)
 
-class ExploreModel(private val app: AppState) {
-    var district by mutableStateOf<String?>(null)
-    var category by mutableStateOf("all") // all / attraction / food / stay / event
-    var query by mutableStateOf("")
-    var indoorOnly by mutableStateOf(false)
-    var spots by mutableStateOf<List<Spot>>(emptyList())
-    var events by mutableStateOf<List<EventItem>>(emptyList())
-    var loading by mutableStateOf(false)
-    var error by mutableStateOf<String?>(null)
-    var loadedOnce by mutableStateOf(false)
-    private var job: Job? = null
-    private var token = 0
+private val FILTERS = listOf(
+    Filter("open", "營業中", "Open now", mapOf("openNow" to "1")),
+    Filter("food", "美食", "Food", mapOf("grp" to "food")),
+    Filter("sight", "景點", "Sights", mapOf("grp" to "sight")),
+    Filter("stay", "住宿", "Stay", mapOf("grp" to "stay")),
+    Filter("shop", "購物", "Shopping", mapOf("grp" to "shop")),
+    Filter("cheap", "平價", "Budget", mapOf("budgetMax" to "1")),
+    Filter("accessible", "無障礙", "Accessible", mapOf("tags" to "accessible")),
+    Filter("kids", "親子", "Kids", mapOf("tags" to "kids")),
+    Filter("tax", "可退稅", "Tax refund", mapOf("tags" to "tax_refund")),
+)
 
-    fun load() {
-        job?.cancel()
-        val my = ++token
-        job = app.launch {
-            loading = true
-            error = null
-            try {
-                if (category == "event") {
-                    events = app.api.events(district).items
-                } else {
-                    spots = app.api.spots(
-                        district = district,
-                        category = category.takeIf { it != "all" },
-                        q = query.trim().ifEmpty { null },
-                        indoor = indoorOnly,
-                    ).items
+@Composable
+fun ExploreScreen(app: AppState) {
+    val l = lang()
+    var query by remember { mutableStateOf("") }
+    val selected = remember { mutableStateListOf<String>() }
+    var area by remember { mutableStateOf<String?>(null) }
+    var line by remember { mutableStateOf<String?>(null) }
+    var nearby by remember { mutableStateOf(app.currentLocation() != null) }
+    var debounced by remember { mutableStateOf("") }
+    LaunchedEffect(query) { delay(350); debounced = query.trim() }
+
+    val loc = app.currentLocation()
+    val params = buildMap {
+        put("limit", "40")
+        if (debounced.isNotEmpty()) put("q", debounced)
+        FILTERS.filter { it.id in selected }.forEach { f ->
+            f.params.forEach { (k, v) -> put(k, if (k == "tags" && containsKey("tags")) "${get("tags")},$v" else v) }
+        }
+        area?.let { put("area", it) }
+        line?.let { put("line", it) }
+        if (nearby && loc != null) { put("lat", loc.first.toString()); put("lng", loc.second.toString()) }
+    }
+    val places = rememberLoad(app, params) { app.api.places(params) }
+    val district = app.nearestDistrict()
+    val crowd = rememberLoad(app, loc) { app.api.crowd(loc?.first, loc?.second) }
+    val ads = rememberLoad(app, district) { app.api.ads(district) }
+
+    LazyColumn(Modifier.fillMaxSize()) {
+        item { NowCard(app, district, crowd.data) }
+        item {
+            Spacer(Modifier.height(16.dp))
+            Field(query, { query = it }, null, t("搜尋店家、景點、地址", "Search places or addresses"), Modifier.padding(horizontal = 16.dp), leading = Icons.Outlined.Search)
+            Spacer(Modifier.height(16.dp))
+            ToolsGrid(app)
+            Spacer(Modifier.height(20.dp))
+        }
+        item {
+            ChipRow {
+                Chip(t("附近", "Nearby"), nearby && loc != null, {
+                    if (loc == null) app.requestLocation { r -> if (r != null) nearby = true else app.toast(app.tr("無法取得位置", "Location unavailable")) } else nearby = !nearby
+                }, dot = null)
+                FILTERS.forEach { f ->
+                    Chip(l.pick(f.zh, f.en), f.id in selected, { if (f.id in selected) selected.remove(f.id) else selected.add(f.id) })
                 }
-                loadedOnce = true
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                if (my == token) error = app.errorText(e)
-            } finally {
-                if (my == token) loading = false
             }
-        }
-    }
-
-    fun selectDistrict(id: String?) {
-        district = id
-        load()
-    }
-
-    fun toggleFavorite(spot: Spot) {
-        app.runSafe {
-            val r = if (spot.isFavorite) app.api.removeFavorite(spot.id) else app.api.addFavorite(spot.id)
-            spots = spots.map { if (it.id == spot.id) it.copy(isFavorite = r.isFavorite) else it }
-            app.toast(if (r.isFavorite) app.s.addedToFavorites else app.s.removedFromFavorites)
-        }
-    }
-
-    fun showIndoorPlan() {
-        indoorOnly = true
-        category = "attraction"
-        load()
-    }
-}
-
-@Composable
-fun ExploreScreen(app: AppState, wide: Boolean) {
-    val m = app.explore
-    LaunchedEffect(Unit) { if (!m.loadedOnce) m.load() }
-    LaunchedEffect(m.query) {
-        if (m.loadedOnce) {
-            delay(400)
-            m.load()
-        }
-    }
-    if (wide) {
-        Row(Modifier.fillMaxSize()) {
-            LazyColumn(Modifier.width(440.dp).fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
-                item { ExploreHeader(app) }
-                item { Spacer(Modifier.height(12.dp)); MapSection(app) }
-            }
-            LazyColumn(Modifier.weight(1f).fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item { AdBanner(app) }
-                item { ExploreFilters(app) }
-                exploreResults(app)
-            }
-        }
-    } else {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 0.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { ExploreHeader(app) }
-            item { AdBanner(app) }
-            item { MapSection(app) }
-            item { ExploreFilters(app) }
-            exploreResults(app)
-        }
-    }
-}
-
-private fun androidx.compose.foundation.lazy.LazyListScope.exploreResults(app: AppState) {
-    val m = app.explore
-    when {
-        m.loading && ((m.category == "event" && m.events.isEmpty()) || (m.category != "event" && m.spots.isEmpty())) -> item { LoadingBox() }
-        m.error != null -> item { ErrorBox(m.error ?: "", onRetry = { m.load() }) }
-        m.category == "event" -> {
-            if (m.events.isEmpty()) item { EmptyBox(Yo.s.noEvents) }
-            items(m.events, key = { it.id }) { ev -> EventCard(ev) }
-        }
-        else -> {
-            if (m.spots.isEmpty()) item { EmptyBox(Yo.s.noSpots) }
-            items(m.spots, key = { it.id }) { spot ->
-                SpotCard(spot, onClick = { app.push(Route.SpotDetail(spot.id)) }, onFavorite = { m.toggleFavorite(spot) })
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExploreHeader(app: AppState) {
-    val s = Yo.s
-    val lang = Yo.lang
-    val c = Yo.colors
-    var tick by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(500)
-            tick++
-        }
-    }
-    Column(Modifier.fillMaxWidth()) {
-        PixelSkyline(height = 88.dp, tick = tick)
-        Spacer(Modifier.height(8.dp))
-        val w = app.weatherFor(app.explore.district)
-        val districtLabel = districtName(w?.districtId ?: (app.explore.district ?: "zhongzheng"), lang)
-        val greeting = s.greeting(taipeiHour(nowMillis()))
-        val weatherLine = if (w != null) {
-            s.weatherLine(districtLabel, w.temperature?.roundToInt(), weatherText(w.weatherCode, w.weatherDesc, w.weatherDescEn, lang), w.pop)
-        } else s.weatherLoadingLine
-        MascotBubble("$greeting $weatherLine")
-        val rainy = app.weather?.rainAlert.orEmpty()
-        val dismissedRecently = nowMillis() - app.session.rainPromptDismissedAt < 3 * 3600_000L
-        if (rainy.isNotEmpty() && !dismissedRecently) {
             Spacer(Modifier.height(8.dp))
-            PixelPanel(Modifier.fillMaxWidth(), fill = c.surfaceAlt) {
-                Column {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        WeatherAnim("rain", size = 36.dp)
-                        Spacer(Modifier.width(8.dp))
+            val areas = app.meta?.areas.orEmpty()
+            if (areas.isNotEmpty()) {
+                ChipRow {
+                    areas.forEach { a -> Chip(l.pick(a.nameZh, a.nameEn), area == a.id, { area = if (area == a.id) null else a.id }) }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            val lines = app.meta?.metroLines.orEmpty()
+            if (lines.isNotEmpty()) {
+                ChipRow {
+                    lines.forEach { m -> Chip(l.pick(m.nameZh, m.nameEn), line == m.id, { line = if (line == m.id) null else m.id }, dot = LineColors.of(m.id)) }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        val list = places.data
+        when {
+            list != null -> {
+                item {
+                    Text(
+                        t("${list.total} 個地點", "${list.total} places"),
+                        style = Yo.type.small, color = Yo.colors.textMuted,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    )
+                }
+                if (list.items.isEmpty()) item { EmptyState(t("沒有符合的地點，換個條件試試", "Nothing matches — try other filters")) }
+                val adList = ads.data?.items.orEmpty()
+                list.items.forEachIndexed { i, p ->
+                    item(key = "p-${p.id}") {
+                        PlaceRow(app, p)
+                        Hairline(Modifier.padding(start = 16.dp))
+                    }
+                    if (i == 4 && adList.isNotEmpty()) item(key = "ad-0") { AdRow(app, adList[0]) }
+                }
+            }
+            places.error != null -> item { ErrorState(places.error ?: "", onRetry = { places.reload() }) }
+            else -> item { Loading() }
+        }
+    }
+}
+
+@Composable
+private fun NowCard(app: AppState, district: String?, crowd: CrowdResponse?) {
+    val c = Yo.colors
+    val l = lang()
+    val items = app.weather?.items.orEmpty()
+    val w: Weather? = items.firstOrNull { it.districtId == (district ?: "zhongzheng") } ?: items.firstOrNull()
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (w != null) districtName(w.districtId, l) else t("台北", "Taipei"),
+                    style = Yo.type.small, color = c.textMuted,
+                )
+                Text(t("今天的台北", "Taipei today"), style = Yo.type.display, color = c.text)
+            }
+            if (district == null) {
+                TextAction(t("定位", "Locate"), { app.requestLocation { if (it == null) app.toast(app.tr("無法取得位置，請允許定位權限", "Allow location access to see nearby places")) } }, color = c.textSecondary)
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        YoCard(Modifier.fillMaxWidth()) {
+            if (w == null) {
+                Text(t("天氣資料更新中", "Weather is updating"), style = Yo.type.body, color = c.textMuted)
+            } else {
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Text(formatTemp(w.obsTemperature ?: w.temperature), style = Yo.type.number, color = c.text)
+                    Spacer(Modifier.width(12.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(l.pick(w.weatherDesc ?: "", w.weatherDescEn), style = Yo.type.bodyStrong, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            s.rainPrompt(rainy.take(4).joinToString(if (lang == Lang.ZH) "、" else ", ") { districtName(it, lang) }),
-                            style = Yo.type.bodySmall,
-                            color = c.text,
-                            modifier = Modifier.weight(1f),
+                            t("降雨機率 ${w.pop ?: 0}% · 體感 ${formatTemp(w.apparentTemperature)}", "Rain ${w.pop ?: 0}% · feels ${formatTemp(w.apparentTemperature)}"),
+                            style = Yo.type.small, color = c.textSecondary,
                         )
                     }
-                    Spacer(Modifier.height(8.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        PixelButton(s.showIndoor, { app.explore.showIndoorPlan(); app.session.dismissRainPrompt() }, small = true, color = c.success)
-                        PixelButton(s.planRainyDay, {
-                            app.planner.interests = app.planner.interests + "rainy"
-                            app.session.dismissRainPrompt()
-                            app.selectTab(Tab.Planner)
-                        }, small = true, icon = PixelIcons.Ai)
-                        PixelButton(s.noThanks, { app.session.dismissRainPrompt() }, small = true, color = c.surface, contentColor = c.text)
-                    }
                 }
+                if (w.forecast.isNotEmpty()) {
+                    Spacer(Modifier.height(16.dp))
+                    RainBars(w)
+                }
+            }
+        }
+        val rainy = (w?.pop ?: 0) >= 60 || (w?.obsRainMm ?: 0.0) > 0.0 || crowd?.rainy == true
+        if (rainy) {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.accentSoft).clickable { app.navigate(Route.Rain) }.padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Outlined.BeachAccess, null, Modifier.size(20.dp), tint = c.accent)
+                Spacer(Modifier.width(10.dp))
+                Text(t("可能會下雨，看附近的地下街、騎樓與室內景點", "Rain likely — see nearby underground malls and indoor spots"), style = Yo.type.small, color = c.text, modifier = Modifier.weight(1f))
+            }
+        }
+        val tips = crowd?.tips.orEmpty().filter { it.action != "rain" }
+        if (tips.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            tips.forEach { tip ->
+                Text("· " + l.pick(tip.zh, tip.en), style = Yo.type.small, color = c.textSecondary, modifier = Modifier.padding(vertical = 2.dp))
+            }
+            val busy = crowd?.parking.orEmpty().take(3)
+            if (busy.isNotEmpty()) {
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    t("附近停車場：", "Nearby car parks: ") + busy.joinToString("、") { "${l.pick(it.nameZh, it.nameEn)} ${it.occupancy}%" },
+                    style = Yo.type.label, color = c.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
 }
 
+/** 一天的降雨機率長條：唯一用顏色的地方 */
 @Composable
-private fun MapSection(app: AppState) {
-    val s = Yo.s
-    val lang = Yo.lang
+private fun RainBars(w: Weather) {
     val c = Yo.colors
-    val m = app.explore
-    Column(Modifier.fillMaxWidth()) {
-        SectionHeader(s.pixelMapTitle, icon = PixelIcons.Map, action = {
-            if (m.district != null) PixelButton(s.allDistricts, { m.selectDistrict(null) }, small = true, color = c.surface, contentColor = c.text)
-        })
-        PixelPanel(Modifier.fillMaxWidth(), fill = c.surfaceAlt, padding = PaddingValues(6.dp)) {
-            TaipeiPixelMap(selected = m.district, onSelect = { m.selectDistrict(it) }, weather = app.weatherMap)
+    val slots = w.forecast.take(8)
+    val accent = c.accent
+    val base = c.surfaceAlt
+    Column {
+        Canvas(Modifier.fillMaxWidth().height(44.dp)) {
+            val n = slots.size.coerceAtLeast(1)
+            val gap = 6.dp.toPx()
+            val bw = (size.width - gap * (n - 1)) / n
+            slots.forEachIndexed { i, s ->
+                val x = i * (bw + gap)
+                drawRoundRect(base, Offset(x, 0f), Size(bw, size.height), CornerRadius(6.dp.toPx()))
+                val p = ((s.pop ?: 0).coerceIn(0, 100)) / 100f
+                if (p > 0f) {
+                    val h = size.height * p
+                    drawRoundRect(accent.copy(alpha = 0.35f + 0.65f * p), Offset(x, size.height - h), Size(bw, h), CornerRadius(6.dp.toPx()))
+                }
+            }
         }
         Spacer(Modifier.height(4.dp))
-        Text(s.mapHint, style = Yo.type.label, color = c.textMuted)
-        Spacer(Modifier.height(6.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            item { PixelChip(s.allDistricts, m.district == null, { m.selectDistrict(null) }) }
-            items(DISTRICT_IDS) { id -> PixelChip(districtName(id, lang), m.district == id, { m.selectDistrict(id) }) }
-        }
-    }
-}
-
-@Composable
-private fun ExploreFilters(app: AppState) {
-    val s = Yo.s
-    val c = Yo.colors
-    val m = app.explore
-    Column(Modifier.fillMaxWidth()) {
-        SectionHeader(
-            if (m.district == null) s.allTaipei else districtName(m.district ?: "", Yo.lang),
-            icon = PixelIcons.Pin,
-            action = { PixelIconButton(PixelIcons.Heart, { app.push(Route.Favorites) }, tint = c.accent, size = 36.dp) },
-        )
-        val cats = listOf("all", "attraction", "food", "stay", "event")
-        PixelTabs(cats.map { s.category(it) }, cats.indexOf(m.category).coerceAtLeast(0), { i -> m.category = cats[i]; m.load() })
-        if (m.category != "event") {
-            Spacer(Modifier.height(8.dp))
-            PixelTextField(m.query, { m.query = it }, placeholder = s.searchSpots, leadingIcon = PixelIcons.Search)
-            Spacer(Modifier.height(6.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PixelChip(s.rainyBackup, m.indoorOnly, { m.indoorOnly = !m.indoorOnly; m.load() }, color = c.success, icon = PixelIcons.Rain)
-                Spacer(Modifier.width(8.dp))
-                Text(s.resultsCount(m.spots.size), style = Yo.type.label, color = c.textMuted)
+        Row(Modifier.fillMaxWidth()) {
+            slots.forEach { s ->
+                val hour = s.start.drop(11).take(2).toIntOrNull()
+                val label = if (hour != null) "${(hour + 8) % 24}" else ""
+                Text(label, style = Yo.type.label, color = c.textMuted, modifier = Modifier.weight(1f))
             }
         }
     }
 }
 
+private data class Tool(val icon: ImageVector, val zh: String, val en: String, val route: Route)
+
 @Composable
-fun SpotCard(spot: Spot, onClick: () -> Unit, onFavorite: (() -> Unit)?) {
+private fun ToolsGrid(app: AppState) {
     val c = Yo.colors
-    val lang = Yo.lang
-    val s = Yo.s
-    PixelPanel(Modifier.fillMaxWidth(), onClick = onClick, padding = PaddingValues(10.dp)) {
-        Row(verticalAlignment = Alignment.Top) {
-            Box(Modifier.size(56.dp).background(c.surfaceAlt), contentAlignment = Alignment.Center) {
-                PixelSprite(PixelArt.forSpotIcon(spot.icon), size = 44.dp)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(localized(spot.nameZh, spot.nameEn, lang), style = Yo.type.title, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(4.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    PixelTag(districtName(spot.districtId, lang), color = c.surfaceAlt)
-                    PixelTag(s.category(spot.category), color = categoryColor(spot.category))
-                    if (spot.indoor) PixelTag(s.indoor, color = c.success)
-                    spot.tags.filter { it != "indoor" }.take(2).forEach { PixelTag(s.spotTag(it), color = c.surface) }
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(localized(spot.descZh, spot.descEn, lang), style = Yo.type.bodySmall, color = c.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(4.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PixelIcon(PixelIcons.Star, size = 12.dp, tint = c.warning)
-                    Spacer(Modifier.width(4.dp))
-                    Text(formatOneDecimal(spot.rating), style = Yo.type.displaySmall, color = c.text)
-                    if (spot.priceLevel > 0) {
-                        Spacer(Modifier.width(8.dp))
-                        Text("\$".repeat(spot.priceLevel), style = Yo.type.displaySmall, color = c.success)
+    val l = lang()
+    val tools = listOf(
+        Tool(Icons.Outlined.Collections, "懶人包", "Collections", Route.Themes),
+        Tool(Icons.Outlined.Autorenew, "轉盤", "Spin", Route.Wheel),
+        Tool(Icons.Outlined.Casino, "抽卡", "Draw", Route.Gacha),
+        Tool(Icons.AutoMirrored.Outlined.MenuBook, "城市誌", "City notes", Route.Magazine),
+        Tool(Icons.Outlined.Store, "夜市", "Night markets", Route.NightMarkets),
+        Tool(Icons.Outlined.Map, "AI 行程", "AI plan", Route.Planner),
+        Tool(Icons.Outlined.BeachAccess, "雨天", "Rain plan", Route.Rain),
+        Tool(Icons.Outlined.MyLocation, "附近設施", "Facilities", Route.Facility("toilet")),
+    )
+    Column(Modifier.padding(horizontal = 12.dp)) {
+        tools.chunked(4).forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                row.forEach { tool ->
+                    Column(
+                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { app.navigate(tool.route) }.padding(vertical = 10.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(c.surface), contentAlignment = Alignment.Center) {
+                            Icon(tool.icon, null, Modifier.size(20.dp), tint = c.textSecondary)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(l.pick(tool.zh, tool.en), style = Yo.type.label, color = c.textSecondary, maxLines = 1)
                     }
                 }
             }
-            if (onFavorite != null) {
-                Box(Modifier.size(36.dp).clickable(onClick = onFavorite), contentAlignment = Alignment.Center) {
-                    PixelIcon(if (spot.isFavorite) PixelIcons.Heart else PixelIcons.HeartOutline, size = 22.dp, tint = c.accent)
-                }
-            }
         }
     }
 }
 
 @Composable
-fun categoryColor(category: String): Color = when (category) {
-    "food" -> Yo.colors.warning
-    "stay" -> Yo.colors.primary
-    "event" -> Yo.colors.accent
-    else -> Yo.colors.success
-}
-
-@Composable
-fun EventCard(ev: EventItem) {
+fun AdRow(app: AppState, ad: Ad) {
     val c = Yo.colors
-    val lang = Yo.lang
-    PixelPanel(Modifier.fillMaxWidth(), padding = PaddingValues(10.dp)) {
-        Row {
-            Box(Modifier.size(56.dp).background(c.surfaceAlt), contentAlignment = Alignment.Center) {
-                PixelSprite(PixelArt.Lantern, size = 44.dp)
-            }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(localized(ev.titleZh, ev.titleEn, lang), style = Yo.type.title, color = c.text)
-                Spacer(Modifier.height(2.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PixelIcon(PixelIcons.Flag, size = 12.dp, tint = c.accent)
-                    Spacer(Modifier.width(4.dp))
-                    Text("${ev.startDate} ~ ${ev.endDate}", style = Yo.type.mono, color = c.text)
-                }
-                Text("${districtName(ev.districtId, lang)} · ${localized(ev.venueZh, ev.venueEn, lang)}", style = Yo.type.bodySmall, color = c.textMuted)
-                Spacer(Modifier.height(4.dp))
-                Text(localized(ev.descZh, ev.descEn, lang), style = Yo.type.bodySmall, color = c.text)
-            }
-        }
-    }
-}
-
-// ---------------------------------------------------------------------
-//  免費廣告橫幅（輪播）
-// ---------------------------------------------------------------------
-@Composable
-fun AdBanner(app: AppState, modifier: Modifier = Modifier) {
-    val s = Yo.s
-    val c = Yo.colors
-    val ads = app.homeAds
-    var index by remember { mutableIntStateOf(0) }
-    LaunchedEffect(ads.size) {
-        while (ads.size > 1) {
-            delay(5000)
-            index = (index + 1) % ads.size
-        }
-    }
-    Column(modifier.fillMaxWidth()) {
-        if (ads.isEmpty()) {
-            PixelPanel(Modifier.fillMaxWidth(), fill = c.surfaceAlt, onClick = { app.push(Route.AdSubmit) }, padding = PaddingValues(10.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PixelIcon(PixelIcons.Megaphone, size = 26.dp, tint = c.accent)
-                    Spacer(Modifier.width(10.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(s.freeAdTitle, style = Yo.type.title, color = c.text)
-                        Text(s.freeAdPitch, style = Yo.type.bodySmall, color = c.textMuted)
-                    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clickable {
+                app.act {
+                    app.api.clickAd(ad.id)
+                    ad.linkUrl?.let { openExternalUrl(it) }
                 }
             }
-        } else {
-        val ad = ads[index.coerceIn(0, ads.lastIndex)]
-        PixelPanel(Modifier.fillMaxWidth(), fill = c.surface, onClick = { app.openAd(ad) }, padding = PaddingValues(0.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(64.dp).height(76.dp).background(categoryColor(adCategoryAsSpot(ad.category))), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("AD", style = Yo.type.display, color = c.onAccent)
-                        Spacer(Modifier.height(4.dp))
-                        PixelIcon(PixelIcons.Megaphone, size = 20.dp, tint = c.onAccent)
-                    }
-                }
-                Column(Modifier.weight(1f).padding(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(ad.merchantName, style = Yo.type.bodySmall, color = c.textMuted, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        PixelTag(districtName(ad.districtId, Yo.lang), color = c.surfaceAlt)
-                    }
-                    Text(ad.headline, style = Yo.type.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val offer = ad.offerText
-                    if (!offer.isNullOrBlank()) Text(offer, style = Yo.type.bodySmall, color = c.accent, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-        Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-            ads.indices.forEach { i ->
-                Box(Modifier.padding(end = 4.dp).size(if (i == index) 10.dp else 6.dp).background(if (i == index) c.accent else c.textMuted))
-            }
-            Spacer(Modifier.weight(1f))
-            Text(
-                s.postFreeAd,
-                style = Yo.type.label,
-                color = c.primary,
-                modifier = Modifier.clickable { app.push(Route.AdSubmit) }.padding(4.dp),
-            )
-        }
-        }
-    }
-}
-
-fun adCategoryAsSpot(cat: String): String = when (cat) {
-    "food" -> "food"
-    "stay" -> "stay"
-    "event" -> "event"
-    else -> "attraction"
-}
-
-@Composable
-fun AdDetailDialog(app: AppState, ad: Ad) {
-    val s = Yo.s
-    val c = Yo.colors
-    PixelDialogFrame(ad.merchantName, onDismiss = { app.closeDialog() }) {
+            .background(c.surface)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+    ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            PixelTag(s.sponsored, color = c.warning)
-            Spacer(Modifier.width(6.dp))
-            PixelTag(districtName(ad.districtId, Yo.lang), color = c.surfaceAlt)
-            Spacer(Modifier.width(6.dp))
-            PixelTag(s.adCategory(ad.category), color = c.surface)
+            Text(ad.merchantName, style = Yo.type.bodyStrong, color = c.text, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Tag(t("贊助", "Sponsored"))
         }
-        Spacer(Modifier.height(8.dp))
-        val img = ad.imageUrl
-        if (!img.isNullOrBlank()) {
-            RemoteImage(img, app.api, Modifier.fillMaxWidth().height(160.dp))
-            Spacer(Modifier.height(8.dp))
-        }
-        Text(ad.headline, style = Yo.type.title, color = c.text)
-        Spacer(Modifier.height(4.dp))
-        Text(ad.description, style = Yo.type.body, color = c.text)
-        val offer = ad.offerText
-        if (!offer.isNullOrBlank()) {
-            Spacer(Modifier.height(8.dp))
-            PixelPanel(Modifier.fillMaxWidth(), fill = c.surfaceAlt, padding = PaddingValues(8.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    PixelIcon(PixelIcons.Ticket, size = 18.dp, tint = c.accent)
-                    Spacer(Modifier.width(6.dp))
-                    Text(offer, style = Yo.type.body, color = c.accent)
-                }
+        Text(ad.headline, style = Yo.type.small, color = c.textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        if (!ad.offerText.isNullOrBlank()) Text(ad.offerText, style = Yo.type.small, color = c.accent)
+    }
+    Hairline()
+}
+
+@Composable
+fun PlaceListScreen(app: AppState, base: Map<String, String>) {
+    val loc = app.currentLocation()
+    val params = base + (if (loc != null) mapOf("lat" to loc.first.toString(), "lng" to loc.second.toString()) else emptyMap()) + mapOf("limit" to "100")
+    val h = rememberLoad(app, params) { app.api.places(params) }
+    Loaded(h) { list ->
+        LazyColumn(Modifier.fillMaxSize()) {
+            item { Text(t("${list.total} 個地點", "${list.total} places"), style = Yo.type.small, color = Yo.colors.textMuted, modifier = Modifier.padding(16.dp)) }
+            if (list.items.isEmpty()) item { EmptyState(t("目前沒有資料", "Nothing here yet")) }
+            items(list.items, key = { it.id }) { p ->
+                PlaceRow(app, p)
+                Hairline(Modifier.padding(start = 16.dp))
             }
         }
-        Spacer(Modifier.height(10.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val link = ad.linkUrl
-            if (!link.isNullOrBlank()) PixelButton(s.openWebsite, { openExternalUrl(link) }, small = true, icon = PixelIcons.Globe)
-            val phone = ad.phone
-            if (!phone.isNullOrBlank()) PixelButton(phone, { openExternalUrl("tel:" + phone.filter { it.isDigit() || it == '+' }) }, small = true, color = c.success)
-            PixelButton(s.postFreeAd, { app.closeDialog(); app.push(Route.AdSubmit) }, small = true, color = c.surface, contentColor = c.text, icon = PixelIcons.Megaphone)
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(s.adDisclaimer, style = Yo.type.label, color = c.textMuted)
     }
 }
 
-// ---------------------------------------------------------------------
-//  我的收藏夾
-// ---------------------------------------------------------------------
 @Composable
 fun FavoritesScreen(app: AppState) {
-    val s = Yo.s
-    var favItems by remember { mutableStateOf<List<Spot>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var reload by remember { mutableIntStateOf(0) }
-    LaunchedEffect(reload) {
-        error = null
-        try {
-            favItems = app.api.favorites().items
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            error = app.errorText(e)
-        }
-    }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { MascotBubble(s.favoritesIntro) }
-        val list = favItems
-        when {
-            error != null -> item { ErrorBox(error ?: "", onRetry = { reload++ }) }
-            list == null -> item { LoadingBox() }
-            list.isEmpty() -> item { EmptyBox(s.noFavorites) }
-            else -> items(list, key = { it.id }) { spot ->
-                SpotCard(spot, onClick = { app.push(Route.SpotDetail(spot.id)) }, onFavorite = {
-                    app.runSafe {
-                        app.api.removeFavorite(spot.id)
-                        favItems = favItems?.filter { it.id != spot.id }
-                        app.toast(app.s.removedFromFavorites)
-                    }
-                })
+    val h = rememberLoad(app, "fav") { app.api.favorites() }
+    Loaded(h) { list ->
+        LazyColumn(Modifier.fillMaxSize()) {
+            if (list.items.isEmpty()) item { EmptyState(t("還沒有收藏的地點", "No saved places yet")) }
+            items(list.items, key = { it.id }) { p ->
+                PlaceRow(app, p)
+                Hairline(Modifier.padding(start = 16.dp))
             }
         }
     }

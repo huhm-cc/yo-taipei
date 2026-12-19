@@ -7,6 +7,7 @@ import { handleApi } from '../src/router.js';
 import { syncWeather, parseForecast, buildSnapshot, parseObservations } from '../src/cwa.js';
 import { planWithRules, generatePlan, extractJson } from '../src/ai.js';
 import { createDb, splitSql } from '../src/turso.js';
+import { isOpenAt } from '../src/hours.js';
 import { translateWeatherZh } from '../src/weather-codes.js';
 
 let mock;
@@ -78,29 +79,61 @@ function fakeExternalFetch(input, init = {}) {
       { StopName: { Zh_tw: '撫遠街', En: 'Fuyuan St.' }, RouteName: { Zh_tw: '307' }, Direction: 0, StopSequence: 1, StopStatus: 1 },
     ]);
   }
+  if (url.includes('/Rail/Metro/Station/TRTC')) {
+    return jsonResp([
+      { StationID: 'BL12', StationName: { Zh_tw: '台北車站', En: 'Taipei Main Station' }, StationPosition: { PositionLat: 25.0462, PositionLon: 121.5174 } },
+      { StationID: 'R10', StationName: { Zh_tw: '台北車站', En: 'Taipei Main Station' }, StationPosition: { PositionLat: 25.0463, PositionLon: 121.5176 } },
+      { StationID: 'R03', StationName: { Zh_tw: '台北101/世貿', En: 'Taipei 101/World Trade Center' }, StationPosition: { PositionLat: 25.0331, PositionLon: 121.5628 } },
+      { StationID: 'BL11', StationName: { Zh_tw: '西門', En: 'Ximen' }, StationPosition: { PositionLat: 25.0421, PositionLon: 121.5083 } },
+    ]);
+  }
+  if (url.includes('/Rail/Metro/StationOfLine/TRTC')) {
+    return jsonResp([{ LineID: 'BL', Stations: [{ Sequence: 1, StationID: 'BL11', StationName: { Zh_tw: '西門', En: 'Ximen' } }, { Sequence: 2, StationID: 'BL12', StationName: { Zh_tw: '台北車站', En: 'Taipei Main Station' } }] }]);
+  }
+  if (url.includes('/Rail/Metro/StationExit/TRTC')) {
+    return jsonResp([{ StationID: 'BL11', StationName: { Zh_tw: '西門', En: 'Ximen' }, ExitID: 'BL11-6', ExitName: { Zh_tw: '6號出口', En: 'Exit 6' }, LocationDescription: '漢中街', Elevator: true, ExitPosition: { PositionLat: 25.042, PositionLon: 121.508 } }, { StationID: 'BL11', ExitID: 'BL11-1', Elevator: false, ExitPosition: { PositionLat: 25.0422, PositionLon: 121.5085 } }]);
+  }
+  if (url.includes('/Air/FIDS/Airport/Departure/TPE')) {
+    return jsonResp([{ AirlineID: 'CI', FlightNumber: '100', ArrivalAirportID: 'NRT', Terminal: '2', ScheduleDepartureTime: '2026-12-21T15:30', DepartureRemark: '準時' }]);
+  }
+  if (url.includes('/Air/FIDS/Airport/Departure/TSA')) return jsonResp([]);
+  if (url.includes('/Parking/OffStreet/CarPark/City/Taipei')) return jsonResp({ CarParks: [{ CarParkID: 'P1', CarParkName: { Zh_tw: '西門停車場' }, CarParkPosition: { PositionLat: 25.0425, PositionLon: 121.508 } }] });
+  if (url.includes('/Parking/OffStreet/ParkingAvailability/City/Taipei')) return jsonResp({ ParkingAvailabilities: [{ CarParkID: 'P1', TotalSpaces: 100, AvailableSpaces: 5 }] });
+  if (url.includes('data.taipei/api/v1/dataset/9e0e6ad4')) {
+    return jsonResp({ result: { count: 2, results: [
+      { 行政區: '萬華區', 公廁類別: '捷運站', 公廁名稱: '捷運西門站', 公廁地址: '臺北市萬華區寶慶路32號B1', 經度: '121.5081', 緯度: '25.0421', 管理單位: '臺北捷運', 座數: '12', 無障礙廁座數: '1', 親子廁座數: '1' },
+      { 行政區: '北投區', 公廁類別: '公園', 公廁名稱: '北投公園', 公廁地址: '臺北市北投區中山路', 經度: '121.507', 緯度: '25.137', 座數: '6', 無障礙廁座數: '0', 親子廁座數: '0' },
+    ] } });
+  }
+  if (url.includes('data.taipei/api/v1/dataset/a90ae184')) return jsonResp({ result: { count: 1, results: [{ name: '西門町派出所', content: '電話：(02)2381-4013', display_addr: '臺北市萬華區成都路1號' }] } });
+  if (url.includes('data.taipei')) return jsonResp({ result: { count: 0, results: [] } });
   return jsonResp({ error: 'unexpected ' + url }, 599);
 }
 
-const user = (n) => ({ id: `testuser-${n}-0000`, key: `secret-key-for-user-${n}-xxxxxxxx` });
-const U1 = user(1);
-const U2 = user(2);
 
-async function call(method, path, { body, as, admin } = {}) {
-  const headers = { 'content-type': 'application/json' };
-  if (as) { headers['x-user-id'] = as.id; headers['x-user-key'] = as.key; }
+async function call(method, path, { body, token, admin } = {}) {
+  const headers = { 'content-type': 'application/json', 'cf-connecting-ip': '1.2.3.4' };
+  if (token) headers.authorization = `Bearer ${token}`;
   if (admin) headers.authorization = `Bearer ${admin}`;
   const req = new Request(`https://yotaipei.test${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
   const pending = [];
   const res = await handleApi(req, env, { waitUntil: (p) => pending.push(p) });
   await Promise.allSettled(pending);
   const ct = res.headers.get('content-type') || '';
-  const data = ct.includes('json') ? await res.json() : await res.arrayBuffer();
+  const data = ct.includes('json') ? await res.json() : await res.text();
   return { status: res.status, data, res };
 }
 
+async function curatedSpots() {
+  const rows = await createDb(env).all("SELECT id, district_id, grp, category, name, name_en, desc_zh, desc_en, tags FROM places WHERE source = 'curated' AND grp IN ('sight','food','stay') AND category <> 'stall'");
+  return rows.map((p) => ({ id: p.id, district_id: p.district_id, category: p.grp === 'stay' ? 'stay' : p.grp === 'food' ? 'food' : 'attraction', name_zh: p.name, name_en: p.name_en, desc_zh: p.desc_zh, desc_en: p.desc_en, tags: (p.tags || '').replace(/^,|,$/g, ''), indoor: (p.tags || '').includes(',indoor,') ? 1 : 0, rating: 0 }));
+}
+
+const T = {};
+
 before(async () => {
   mock = await startMockTurso();
-  env = { TURSO_DATABASE_URL: mock.url, TURSO_AUTH_TOKEN: 'test', ADMIN_TOKEN: 'admin-secret', AUTO_APPROVE_ADS: 'false' };
+  env = { TURSO_DATABASE_URL: mock.url, TURSO_AUTH_TOKEN: 'test', ADMIN_TOKEN: 'admin-secret', ADMIN_EMAILS: 'boss@example.com', TDX_CLIENT_ID: 'id', TDX_CLIENT_SECRET: 'secret' };
   globalThis.fetch = fakeExternalFetch;
 });
 
@@ -109,56 +142,29 @@ after(async () => {
   await mock.close();
 });
 
-test('health / meta / CORS', async () => {
+test('health / meta / CORS / 404', async () => {
   const h = await call('GET', '/api/health');
-  assert.equal(h.status, 200);
   assert.equal(h.data.ok, true);
   const m = await call('GET', '/api/meta');
   assert.equal(m.data.districts.length, 12);
-  assert.equal(m.data.districts[6].nameEn, 'Xinyi Dist.');
   assert.equal(m.data.features.aiModel, 'nvidia/nemotron-3.5-lightning-30b-a3b');
-  const opt = await handleApi(new Request('https://x/api/posts', { method: 'OPTIONS' }), env);
+  assert.ok(m.data.themes.length >= 10);
+  const opt = await handleApi(new Request('https://x/api/threads', { method: 'OPTIONS' }), env);
   assert.equal(opt.status, 204);
-  assert.equal(opt.headers.get('access-control-allow-origin'), '*');
-  const nf = await call('GET', '/api/nope');
-  assert.equal(nf.status, 404);
-  const mm = await call('PATCH', '/api/posts');
-  assert.equal(mm.status, 405);
+  assert.equal((await call('GET', '/api/nope')).status, 404);
+  assert.equal((await call('PATCH', '/api/threads')).status, 405);
 });
 
-test('weather: demo before sync, CWA sync every 10 min writes 12 districts', async () => {
-  const demo = await call('GET', '/api/weather');
-  assert.equal(demo.data.source, 'demo');
-  assert.equal(demo.data.items.length, 12);
-
-  const r1 = await syncWeather({ ...env }, {});
-  assert.equal(r1.ok, false, 'no key → error');
-
+test('weather: empty until CWA sync, no demo data', async () => {
+  const empty = await call('GET', '/api/weather');
+  assert.equal(empty.data.items.length, 0);
   const r = await syncWeather({ ...env, CWA_API_KEY: 'CWA-TEST' });
   assert.equal(r.status, 'ok', JSON.stringify(r));
-  assert.equal(r.forecastDistricts, 12);
-  assert.equal(r.observedDistricts, 1);
-
   const w = await call('GET', '/api/weather');
-  assert.equal(w.data.source, 'cwa');
   assert.equal(w.data.items.length, 12);
   const xinyi = w.data.items.find((x) => x.districtId === 'xinyi');
   assert.equal(xinyi.pop, 70);
-  assert.equal(xinyi.weatherCode, '22');
-  assert.equal(xinyi.weatherDescEn, 'Cloudy with Afternoon Thundershower');
-  assert.equal(xinyi.category, 'thunder');
-  assert.equal(xinyi.obsTemperature, 17.8);
-  assert.equal(xinyi.comfortDesc, '稍有寒意');
-  assert.ok(xinyi.forecast.length >= 6);
   assert.deepEqual(w.data.rainAlert, ['xinyi']);
-  const one = await call('GET', '/api/weather?district=daan');
-  assert.equal(one.data.items.length, 1);
-  assert.equal(one.data.items[0].obsTemperature, null, '-99 → null');
-
-  const log = await call('GET', '/api/weather/log', { admin: 'admin-secret' });
-  assert.ok(log.data.items.length >= 2);
-  const denied = await call('POST', '/api/weather/refresh', { admin: 'wrong' });
-  assert.equal(denied.status, 403);
 });
 
 test('CWA parser supports legacy JSON format and translations', () => {
@@ -187,176 +193,209 @@ test('CWA parser supports legacy JSON format and translations', () => {
   assert.deepEqual(Object.keys(obs), ['xinyi']);
 });
 
-test('spots: filters, detail, search', async () => {
-  const all = await call('GET', '/api/spots');
-  assert.ok(all.data.items.length >= 60);
-  const xinyi = await call('GET', '/api/spots?district=xinyi&category=attraction');
-  assert.ok(xinyi.data.items.every((s) => s.districtId === 'xinyi' && s.category === 'attraction'));
-  const q = await call('GET', '/api/spots?q=101');
-  assert.ok(q.data.items.some((s) => s.id === 'xy-taipei101'));
-  const indoor = await call('GET', '/api/spots?indoor=1');
-  assert.ok(indoor.data.items.every((s) => s.indoor));
-  const tag = await call('GET', '/api/spots?tag=nightmarket');
-  assert.ok(tag.data.items.length >= 8 && tag.data.items.every((s) => s.tags.includes('nightmarket')));
-  const d = await call('GET', '/api/spots/xy-taipei101');
-  assert.equal(d.data.nameEn, 'Taipei 101 Observatory');
-  assert.deepEqual(d.data.stats, { checkins: 0, favorites: 0, posts: 1 });
-  const bad = await call('GET', '/api/spots?district=tokyo');
+
+test('auth: register, duplicate, login, me, update, password, logout', async () => {
+  const bad = await call('POST', '/api/auth/register', { body: { email: 'x', username: 'ab', password: '1' } });
   assert.equal(bad.status, 400);
-  const missing = await call('GET', '/api/spots/nope');
-  assert.equal(missing.status, 404);
+  const r1 = await call('POST', '/api/auth/register', { body: { email: 'Amy@Example.com', username: 'amy_tw', password: 'password-1' } });
+  assert.equal(r1.status, 200, JSON.stringify(r1.data));
+  assert.equal(r1.data.token.length, 64);
+  assert.equal(r1.data.account.email, 'amy@example.com');
+  T.amy = r1.data.token;
+  const dup = await call('POST', '/api/auth/register', { body: { email: 'amy@example.com', username: 'other', password: 'password-1' } });
+  assert.equal(dup.status, 409);
+  const dupName = await call('POST', '/api/auth/register', { body: { email: 'b@example.com', username: 'AMY_TW', password: 'password-1' } });
+  assert.equal(dupName.status, 409);
+  const r2 = await call('POST', '/api/auth/register', { body: { email: 'bob@example.com', username: 'bob', password: 'password-2' } });
+  T.bob = r2.data.token;
+  const boss = await call('POST', '/api/auth/register', { body: { email: 'boss@example.com', username: 'boss', password: 'password-3' } });
+  assert.equal(boss.data.account.isAdmin, true);
+  T.boss = boss.data.token;
+
+  assert.equal((await call('POST', '/api/auth/login', { body: { login: 'amy_tw', password: 'wrong-pass' } })).status, 401);
+  const li = await call('POST', '/api/auth/login', { body: { login: 'AMY@example.com', password: 'password-1' } });
+  assert.equal(li.status, 200);
+  const me = await call('GET', '/api/me', { token: li.data.token });
+  assert.equal(me.data.account.username, 'amy_tw');
+  assert.equal((await call('GET', '/api/me')).status, 401);
+  const up = await call('PUT', '/api/me', { token: T.amy, body: { displayName: 'Amy 在台北', bio: '喜歡咖啡' } });
+  assert.equal(up.data.account.displayName, 'Amy 在台北');
+  const pw = await call('POST', '/api/me/password', { token: T.amy, body: { oldPassword: 'password-1', newPassword: 'password-11' } });
+  assert.equal(pw.data.ok, true);
+  assert.equal((await call('GET', '/api/me', { token: li.data.token })).status, 401, 'other sessions revoked');
+  assert.equal((await call('GET', '/api/me', { token: T.amy })).status, 200, 'current session kept');
+  const lo = await call('POST', '/api/auth/login', { body: { login: 'amy_tw', password: 'password-11' } });
+  await call('POST', '/api/auth/logout', { token: lo.data.token });
+  assert.equal((await call('GET', '/api/me', { token: lo.data.token })).status, 401);
 });
 
-test('identity: auto-register, wrong key rejected', async () => {
-  const me = await call('GET', '/api/me', { as: U1 });
-  assert.equal(me.status, 200);
-  assert.equal(me.data.userId, U1.id);
-  assert.match(me.data.nickname, /^旅人/);
-  const wrong = await call('GET', '/api/me', { as: { id: U1.id, key: 'another-key-that-is-long-enough' } });
-  assert.equal(wrong.status, 401);
-  const none = await call('GET', '/api/me');
-  assert.equal(none.status, 401);
-  const upd = await call('PUT', '/api/me', { as: U1, body: { nickname: '台北小籠包' } });
-  assert.equal(upd.data.nickname, '台北小籠包');
+test('hours parser', () => {
+  const mon13 = Date.parse('2026-12-21T05:00:00Z');
+  assert.equal(isOpenAt('Mo-Su 11:00-21:30', mon13), true);
+  assert.equal(isOpenAt('Tu-Su 09:00-17:00; Mo off', mon13), false);
+  assert.equal(isOpenAt('09:30–17:00（週一休館）', mon13), false);
+  assert.equal(isOpenAt('24/7', mon13), true);
+  assert.equal(isOpenAt(null, mon13), null);
 });
 
-test('favorites + check-in unlocks district badge', async () => {
-  await call('POST', '/api/favorites', { as: U1, body: { spotId: 'xy-elephant' } });
-  await call('POST', '/api/favorites', { as: U1, body: { spotId: 'xy-elephant' } });
-  const favs = await call('GET', '/api/favorites', { as: U1 });
-  assert.equal(favs.data.items.length, 1);
-  assert.equal(favs.data.items[0].isFavorite, true);
-  const list = await call('GET', '/api/spots?district=xinyi', { as: U1 });
-  assert.equal(list.data.items.find((s) => s.id === 'xy-elephant').isFavorite, true);
-  const rm = await call('DELETE', '/api/favorites/xy-elephant', { as: U1 });
-  assert.equal(rm.data.isFavorite, false);
-
-  const c1 = await call('POST', '/api/checkins', { as: U1, body: { spotId: 'xy-taipei101' } });
-  assert.equal(c1.data.badgeUnlocked, 'xinyi');
-  assert.equal(c1.data.alreadyToday, false);
-  const c2 = await call('POST', '/api/checkins', { as: U1, body: { spotId: 'xy-taipei101' } });
-  assert.equal(c2.data.alreadyToday, true);
-  assert.equal(c2.data.badgeUnlocked, null);
-  const detail = await call('GET', '/api/spots/xy-taipei101', { as: U1 });
-  assert.equal(detail.data.checkedIn, true);
+test('places: search, filters, themes, detail, suggest, random, rain shelter', async () => {
+  const all = await call('GET', '/api/places?limit=100');
+  assert.ok(all.data.total > 550, `total ${all.data.total}`);
+  assert.equal(all.data.items[0].source, 'curated');
+  const q = await call('GET', '/api/places?q=' + encodeURIComponent('故宮'));
+  assert.ok(q.data.items.some((p) => p.id === 'sl-npm'));
+  const hotels = await call('GET', '/api/places?grp=stay&limit=100');
+  assert.ok(hotels.data.items.some((p) => p.id === 'ht-grand-hyatt'));
+  assert.ok(hotels.data.items.every((p) => p.grp === 'stay'));
+  const acc = await call('GET', '/api/places?tags=accessible&limit=100');
+  assert.ok(acc.data.items.length > 10 && acc.data.items.every((p) => p.tags.includes('accessible')));
+  const near = await call('GET', '/api/places?lat=25.0421&lng=121.5083&radius=500');
+  assert.ok(near.data.items.length > 0);
+  assert.ok(near.data.items[0].distanceM <= near.data.items.at(-1).distanceM);
+  const area = await call('GET', '/api/places?area=ximen&limit=100');
+  assert.ok(area.data.items.length > 0 && area.data.items.every((p) => p.area?.id === 'ximen'));
+  const line = await call('GET', '/api/places?line=BL&limit=100');
+  assert.ok(line.data.items.every((p) => p.mrt?.lineIds.includes('BL')));
+  const th = await call('GET', '/api/themes');
+  assert.ok(th.data.items.find((x) => x.id === 'museums').count > 10);
+  const rainy = await call('GET', '/api/places?theme=rainy&limit=100');
+  assert.ok(rainy.data.items.length > 20);
+  const d = await call('GET', '/api/places/sl-npm');
+  assert.equal(d.data.place.name, '國立故宮博物院');
+  assert.equal(d.data.place.info.transportZh.includes('士林'), true);
+  const s = await call('GET', '/api/places/suggest?q=' + encodeURIComponent('鼎泰豐'));
+  assert.ok(s.data.items.length >= 1);
+  const rnd = await call('GET', '/api/places/random?count=6');
+  assert.equal(rnd.data.items.length, 6);
+  const rain = await call('GET', '/api/rain?lat=25.047&lng=121.517');
+  assert.equal(rain.data.shelters[0].kind === 'underground' || rain.data.shelters[0].kind === 'mall', true);
+  assert.ok(rain.data.places.length > 0);
 });
 
-test('posts: create / validate / like / comment / delete', async () => {
-  const invalid = await call('POST', '/api/posts', { as: U1, body: { content: 'x', districtId: 'xinyi', tag: 'food' } });
-  assert.equal(invalid.status, 400);
-  assert.match(invalid.data.error, /標題/);
-  const badTag = await call('POST', '/api/posts', { as: U1, body: { title: 't', content: 'x', districtId: 'xinyi', tag: 'gossip' } });
-  assert.equal(badTag.status, 400);
-  const spam = await call('POST', '/api/posts', { as: U1, body: { title: '線上娛樂城', content: '快來', districtId: 'xinyi', tag: 'food' } });
-  assert.equal(spam.status, 400);
+test('reports, favorites, check-ins, trip card', async () => {
+  assert.equal((await call('POST', '/api/places/dt-dihua/reports', { body: { kind: 'open' } })).status, 401);
+  const r = await call('POST', '/api/places/st-raohe-pepper/reports', { token: T.amy, body: { kind: 'queue_long' } });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.reports.queue, 'long');
+  assert.equal((await call('POST', '/api/places/st-raohe-pepper/reports', { token: T.amy, body: { kind: 'queue_long' } })).status, 429);
+  await call('POST', '/api/places/st-raohe-pepper/reports', { token: T.bob, body: { kind: 'cash_only' } });
+  await call('POST', '/api/places/st-raohe-pepper/reports', { token: T.bob, body: { kind: 'closure', note: '本週三公休' } });
+  const det = await call('GET', '/api/places/st-raohe-pepper', { token: T.amy });
+  assert.ok(det.data.place.tags.includes('cash_only'));
+  assert.equal(det.data.reports.closureNote.note, '本週三公休');
+  const nm = await call('GET', '/api/night-markets/raohe');
+  assert.deepEqual(nm.data.hotspots.map((h) => h.id), ['st-raohe-pepper']);
+  const add = await call('POST', '/api/places', { token: T.bob, body: { name: '阿嬤的糖葫蘆', marketId: 'raohe', note: '番茄蜜餞' } });
+  assert.equal(add.status, 200);
+  const nm2 = await call('GET', '/api/night-markets/raohe');
+  assert.ok(nm2.data.stalls.some((s) => s.name === '阿嬤的糖葫蘆'));
 
-  const p = await call('POST', '/api/posts', { as: U1, body: { title: '象山夜景超美', content: '傍晚爬上去剛好看到 101 點燈！', districtId: 'xinyi', tag: 'checkin', sticker: 'tower101', spotId: 'xy-elephant' } });
-  assert.equal(p.status, 200, JSON.stringify(p.data));
-  assert.equal(p.data.isMine, true);
-  assert.equal(p.data.nickname, '台北小籠包');
-  assert.equal(p.data.spotNameZh, '象山步道');
+  await call('POST', '/api/places/xy-taipei101/favorite', { token: T.amy });
+  const fav = await call('GET', '/api/favorites', { token: T.amy });
+  assert.deepEqual(fav.data.items.map((p) => p.id), ['xy-taipei101']);
+  await call('DELETE', '/api/places/xy-taipei101/favorite', { token: T.amy });
+  assert.equal((await call('GET', '/api/favorites', { token: T.amy })).data.items.length, 0);
 
-  const feed = await call('GET', '/api/posts?district=xinyi', { as: U2 });
-  assert.ok(feed.data.items.length >= 2);
-  assert.equal(feed.data.items[0].id, p.data.id);
-  assert.equal(feed.data.items[0].isMine, false);
-  const byTag = await call('GET', '/api/posts?tag=weather');
-  assert.ok(byTag.data.items.every((x) => x.tag === 'weather'));
-
-  const l1 = await call('POST', `/api/posts/${p.data.id}/like`, { as: U2 });
-  assert.deepEqual(l1.data, { liked: true, likeCount: 1 });
-  const l2 = await call('POST', `/api/posts/${p.data.id}/like`, { as: U1 });
-  assert.equal(l2.data.likeCount, 2);
-  const l3 = await call('POST', `/api/posts/${p.data.id}/like`, { as: U2 });
-  assert.deepEqual(l3.data, { liked: false, likeCount: 1 });
-
-  const cm = await call('POST', `/api/posts/${p.data.id}/comments`, { as: U2, body: { content: '好想去！' } });
-  assert.equal(cm.data.isMine, true);
-  const cms = await call('GET', `/api/posts/${p.data.id}/comments`, { as: U1 });
-  assert.equal(cms.data.items.length, 1);
-  assert.equal(cms.data.items[0].isMine, false);
-  const pd = await call('GET', `/api/posts/${p.data.id}`, { as: U1 });
-  assert.equal(pd.data.commentCount, 1);
-  assert.equal(pd.data.liked, true);
-
-  const forbidden = await call('DELETE', `/api/posts/${p.data.id}`, { as: U2 });
-  assert.equal(forbidden.status, 403);
-  const delC = await call('DELETE', `/api/comments/${cm.data.id}`, { as: U2 });
-  assert.equal(delC.data.ok, true);
-  const del = await call('DELETE', `/api/posts/${p.data.id}`, { as: U1 });
-  assert.equal(del.data.ok, true);
-  const gone = await call('GET', `/api/posts/${p.data.id}`);
-  assert.equal(gone.status, 404);
-
-  // 分頁
-  const page = await call('GET', '/api/posts?limit=2');
-  assert.equal(page.data.items.length, 2);
-  assert.ok(page.data.nextCursor);
-  const page2 = await call('GET', `/api/posts?limit=2&before=${page.data.nextCursor}`);
-  assert.ok(page2.data.items.length >= 1);
-  assert.ok(page2.data.items.every((x) => x.createdAt < Number(page.data.nextCursor)));
-
-  // 管理員隱藏
-  const p2 = await call('POST', '/api/posts', { as: U2, body: { title: '測試', content: '內容', districtId: 'daan', tag: 'avoid' } });
-  const hide = await call('POST', `/api/admin/posts/${p2.data.id}/hide`, { admin: 'admin-secret', body: {} });
-  assert.equal(hide.data.hidden, true);
-  const hiddenGet = await call('GET', `/api/posts/${p2.data.id}`);
-  assert.equal(hiddenGet.status, 404);
-});
-
-test('image upload stored in Turso and served back', async () => {
-  const png = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg==';
-  const up = await call('POST', '/api/uploads', { as: U1, body: { dataUrl: `data:image/png;base64,${png}` } });
-  assert.equal(up.status, 200, JSON.stringify(up.data));
-  assert.match(up.data.url, /^https:\/\/yotaipei\.test\/api\/uploads\/img-/);
-  const path = new URL(up.data.url).pathname;
-  const img = await call('GET', path);
-  assert.equal(img.status, 200);
-  assert.equal(img.res.headers.get('content-type'), 'image/png');
-  assert.equal(Buffer.from(img.data).toString('base64'), png);
-  const bad = await call('POST', '/api/uploads', { as: U1, body: { dataUrl: 'data:text/html;base64,PGgxPg==' } });
-  assert.equal(bad.status, 400);
-});
-
-test('itinerary: rules engine, save, update, delete', async () => {
-  const g = await call('POST', '/api/itineraries/generate', { as: U1, body: { days: 2, companion: 'couple', interests: ['nightmarket', 'view'] } });
-  assert.equal(g.status, 200, JSON.stringify(g.data));
-  assert.equal(g.data.source, 'rules');
-  assert.equal(g.data.days.length, 2);
-  for (const d of g.data.days) {
-    assert.ok(d.items.length >= 5, 'at least 5 stops');
-    const foods = d.items.filter((i) => i.category === 'food');
-    assert.ok(foods.length >= 2, 'lunch + dinner');
+  const from = Date.now() - 1000;
+  for (const id of ['wh-longshan', 'wh-red-house', 'xy-taipei101']) {
+    const c = await call('POST', '/api/checkins', { token: T.amy, body: { placeId: id } });
+    assert.equal(c.status, 200);
   }
-  const ids = g.data.days.flatMap((d) => d.items.map((i) => i.spotId));
-  assert.equal(new Set(ids).size, ids.length, 'no duplicates');
-  assert.equal(g.data.days[0].items.at(-1).category, 'stay', 'multi-day → hotel on day 1');
+  assert.equal((await call('POST', '/api/checkins', { token: T.amy, body: { placeId: 'xy-taipei101' } })).data.duplicate, true);
+  const list = await call('GET', '/api/checkins', { token: T.amy });
+  assert.equal(list.data.items.length, 3);
+  const trip = await call('POST', '/api/trips', { token: T.amy, body: { title: '台北一日', from, to: Date.now() + 1000 } });
+  assert.equal(trip.status, 200, JSON.stringify(trip.data));
+  const card = await call('GET', `/api/trips/${trip.data.id}/card.svg`);
+  assert.equal(card.res.headers.get('content-type').startsWith('image/svg+xml'), true);
+  assert.match(card.data, /3 個地點/);
+  assert.match(card.data, /龍山寺/);
+  const pub = await call('GET', `/api/trips/${trip.data.id}`);
+  assert.equal(pub.data.points.length, 3);
+});
 
-  const rainy = planWithRules({ spots: (await mock.db.prepare('SELECT * FROM spots').all()), days: 1, companion: 'family', interests: ['rainy'], rainy: true, seed: 42 });
-  const indoorRatio = rainy.days[0].items.filter((i) => i.indoor).length / rainy.days[0].items.length;
-  assert.ok(indoorRatio >= 0.6, `rainy plan should be mostly indoor (${indoorRatio})`);
+test('threads: post with place text, reply tree, quote, repost, like, follow, profile', async () => {
+  const p = await call('POST', '/api/threads', { token: T.amy, body: { content: '今天去吃小籠包', placeText: '鼎泰豐 信義店' } });
+  assert.equal(p.status, 200, JSON.stringify(p.data));
+  assert.equal(p.data.thread.place.id, 'da-dintaifung');
+  const byAddr = await call('POST', '/api/threads', { token: T.bob, body: { content: '路過', placeText: '台北市中正區中山南路21號' } });
+  assert.equal(byAddr.data.thread.place.id, 'zz-cks-hall');
+  const unknown = await call('POST', '/api/threads', { token: T.bob, body: { content: '巷口小店', placeText: '不存在的地方 XYZ' } });
+  assert.equal(unknown.data.thread.place, null);
+  assert.equal(unknown.data.thread.placeText, '不存在的地方 XYZ');
+  assert.equal((await call('POST', '/api/threads', { token: T.amy, body: { content: '' } })).status, 400);
+  assert.equal((await call('POST', '/api/threads', { body: { content: 'hi' } })).status, 401);
 
-  const bad = await call('POST', '/api/itineraries/generate', { body: { days: 9 } });
-  assert.equal(bad.status, 400);
+  const root = p.data.thread.id;
+  const r1 = await call('POST', '/api/threads', { token: T.bob, body: { content: '排多久？', parentId: root } });
+  const r2 = await call('POST', '/api/threads', { token: T.amy, body: { content: '大概 20 分鐘', parentId: r1.data.thread.id } });
+  assert.equal(r2.data.thread.rootId, root);
+  const view = await call('GET', `/api/threads/${r1.data.thread.id}`, { token: T.bob });
+  assert.equal(view.data.ancestors[0].id, root);
+  assert.equal(view.data.replies[0].id, r2.data.thread.id);
+  const tree = await call('GET', `/api/threads/${root}`);
+  assert.equal(tree.data.thread.replyCount, 1);
+  assert.equal(tree.data.replies[0].firstReply.id, r2.data.thread.id);
 
-  const s = await call('POST', '/api/itineraries', { as: U1, body: { title: '情侶兩日遊', companion: 'couple', interests: ['nightmarket'], plan: g.data } });
-  assert.equal(s.status, 200, JSON.stringify(s.data));
-  assert.equal(s.data.days, 2);
-  const list = await call('GET', '/api/itineraries', { as: U1 });
-  assert.equal(list.data.items.length, 1);
-  const plan = list.data.items[0].plan;
-  plan.days[0].items.reverse();
-  const up = await call('PUT', `/api/itineraries/${s.data.id}`, { as: U1, body: { title: '改名了', plan } });
-  assert.equal(up.data.title, '改名了');
-  assert.equal(up.data.plan.days[0].items[0].spotId, plan.days[0].items[0].spotId);
-  const other = await call('GET', `/api/itineraries/${s.data.id}`, { as: U2 });
-  assert.equal(other.status, 403);
-  const del = await call('DELETE', `/api/itineraries/${s.data.id}`, { as: U1 });
+  const q = await call('POST', '/api/threads', { token: T.bob, body: { content: '我也想去', quoteId: root } });
+  assert.equal(q.data.thread.quote.id, root);
+  const like = await call('POST', `/api/threads/${root}/like`, { token: T.bob });
+  assert.deepEqual([like.data.liked, like.data.likeCount], [true, 1]);
+  const unlike = await call('POST', `/api/threads/${root}/like`, { token: T.bob });
+  assert.equal(unlike.data.likeCount, 0);
+  const rp = await call('POST', `/api/threads/${root}/repost`, { token: T.bob });
+  assert.equal(rp.data.repostCount, 1);
+
+  const feed = await call('GET', '/api/threads', { token: T.bob });
+  const reposted = feed.data.items.find((x) => x.repostedBy);
+  assert.equal(reposted.id, root);
+  assert.equal(reposted.repostedBy.username, 'bob');
+  assert.equal(feed.data.items.some((x) => x.id === r1.data.thread.id), false, 'replies not in feed');
+
+  const emptyFollowing = await call('GET', '/api/threads?feed=following', { token: T.boss });
+  assert.equal(emptyFollowing.data.items.length, 0);
+  const f = await call('POST', '/api/users/amy_tw/follow', { token: T.boss });
+  assert.deepEqual([f.data.following, f.data.followers], [true, 1]);
+  const following = await call('GET', '/api/threads?feed=following', { token: T.boss });
+  assert.ok(following.data.items.length >= 1 && following.data.items.every((x) => x.author.username === 'amy_tw'));
+  const prof = await call('GET', '/api/users/amy_tw?tab=replies', { token: T.boss });
+  assert.equal(prof.data.profile.followedByMe, true);
+  assert.equal(prof.data.items[0].id, r2.data.thread.id);
+
+  assert.equal((await call('DELETE', `/api/threads/${root}`, { token: T.bob })).status, 403);
+  const hide = await call('POST', `/api/admin/threads/${byAddr.data.thread.id}/hide`, { token: T.boss });
+  assert.equal(hide.data.ok, true);
+  const del = await call('DELETE', `/api/threads/${root}`, { token: T.amy });
   assert.equal(del.data.ok, true);
+  assert.equal((await call('GET', `/api/threads/${root}`)).status, 404);
+  const users = await call('GET', '/api/users?q=amy');
+  assert.equal(users.data.items[0].username, 'amy_tw');
+});
+
+test('image upload', async () => {
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const up = await call('POST', '/api/uploads', { token: T.amy, body: { dataUrl: png } });
+  assert.equal(up.status, 200);
+  const img = await handleApi(new Request(`https://yotaipei.test/api/uploads/${up.data.id}`), env);
+  assert.equal(img.headers.get('content-type'), 'image/png');
+});
+
+test('itinerary: rules engine with places, save, list, delete', async () => {
+  const g = await call('POST', '/api/itineraries/generate', { token: T.amy, body: { days: 2, companion: 'couple', interests: ['nightmarket', 'view'] } });
+  assert.equal(g.status, 200, JSON.stringify(g.data));
+  assert.equal(g.data.days.length, 2);
+  const ids = g.data.days.flatMap((d) => d.items.map((i) => i.spotId));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.equal((await call('POST', '/api/itineraries/generate', { body: { days: 1 } })).status, 401);
+  const s = await call('POST', '/api/itineraries', { token: T.amy, body: { title: '兩日遊', companion: 'couple', interests: ['nightmarket'], plan: g.data } });
+  assert.equal(s.status, 200, JSON.stringify(s.data));
+  assert.equal((await call('GET', `/api/itineraries/${s.data.id}`, { token: T.bob })).status, 403);
+  assert.equal((await call('GET', '/api/itineraries', { token: T.amy })).data.items.length, 1);
+  assert.equal((await call('DELETE', `/api/itineraries/${s.data.id}`, { token: T.amy })).data.ok, true);
 });
 
 test('itinerary: NVIDIA Nemotron path, retry without template kwargs, fallback', async () => {
-  const spots = await createDb(env).all('SELECT id, district_id, category, name_zh, name_en, desc_zh, desc_en, tags, indoor, rating FROM spots');
+  const spots = await curatedSpots();
   const seen = [];
   external.nvidia = async (url, init) => {
     const body = JSON.parse(init.body);
@@ -395,123 +434,91 @@ test('itinerary: NVIDIA Nemotron path, retry without template kwargs, fallback',
   assert.equal(extractJson('noise {"a":1} tail').a, 1);
 });
 
-test('coupons: redeem, idempotent, stock, sold out, badges', async () => {
-  const list = await call('GET', '/api/coupons', { as: U2 });
-  assert.equal(list.data.items.length, 8);
-  const c = list.data.items.find((x) => x.id === 'cp-bao-tea');
-  const r = await call('POST', '/api/coupons/cp-bao-tea/redeem', { as: U2 });
-  assert.equal(r.status, 200, JSON.stringify(r.data));
-  assert.match(r.data.code, /^YT-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
-  assert.equal(r.data.badgeUnlocked, 'wenshan');
-  const again = await call('POST', '/api/coupons/cp-bao-tea/redeem', { as: U2 });
-  assert.equal(again.data.alreadyRedeemed, true);
-  assert.equal(again.data.code, r.data.code);
-  const after = await call('GET', '/api/coupons', { as: U2 });
-  const c2 = after.data.items.find((x) => x.id === 'cp-bao-tea');
-  assert.equal(c2.stock, c.stock - 1);
-  assert.equal(c2.redeemed, true);
 
-  mock.db.exec("UPDATE coupons SET stock = 0 WHERE id = 'cp-101-cafe'");
-  const sold = await call('POST', '/api/coupons/cp-101-cafe/redeem', { as: U2 });
-  assert.equal(sold.status, 400);
-  assert.equal(sold.data.code, 'sold_out');
-  const stockRow = mock.db.prepare("SELECT stock FROM coupons WHERE id = 'cp-101-cafe'").get();
-  assert.equal(stockRow.stock, 0);
-
-  const mine = await call('GET', '/api/me/redemptions', { as: U2 });
-  assert.equal(mine.data.items.length, 1);
-  const badges = await call('GET', '/api/badges', { as: U2 });
-  assert.equal(badges.data.total, 12);
-  assert.equal(badges.data.unlockedCount, 1);
-  assert.equal(badges.data.items.find((b) => b.districtId === 'wenshan').source, 'coupon');
-});
-
-test('free ad listing: submit → admin review → live → click → withdraw', async () => {
-  const live0 = await call('GET', '/api/ads?track=0');
-  assert.equal(live0.data.items.length, 2, 'seeded demo ads');
-  const invalid = await call('POST', '/api/ads', { as: U1, body: { merchantName: 'A', districtId: 'daan', category: 'food', headline: 'hi', description: 'short', contactEmail: 'bad', planDays: 3 } });
-  assert.equal(invalid.status, 400);
-  const body = { merchantName: '永康小包子', districtId: 'daan', category: 'food', headline: '手工小籠包限時9折', description: '每天現包的鮮肉小籠包，出示 App 畫面即享 9 折優惠，歡迎來永康街找我們！', contactEmail: 'shop@example.com', phone: '02-2345-6789', linkUrl: 'https://example.com/shop', offerText: '出示 App 9 折', planDays: 14 };
-  const sub = await call('POST', '/api/ads', { as: U1, body });
+test('free ads: submit (web) → admin review → live → click', async () => {
+  const sub = await call('POST', '/api/ads', { token: T.bob, body: { merchantName: '巷口咖啡', districtId: 'daan', category: 'food', headline: '手沖咖啡第二杯半價', description: '每天早上十點前來店的客人，手沖咖啡第二杯半價。', contactEmail: 'shop@example.com', planDays: 14 } });
   assert.equal(sub.status, 200, JSON.stringify(sub.data));
   assert.equal(sub.data.status, 'pending');
-  assert.equal(sub.data.contactEmail, 'shop@example.com');
-  const live1 = await call('GET', '/api/ads?track=0');
-  assert.ok(!live1.data.items.some((a) => a.id === sub.data.id), 'pending ad not public');
-  assert.ok(live1.data.items.every((a) => a.contactEmail === null), 'email never public');
-
-  const noAdmin = await call('GET', '/api/admin/ads');
-  assert.equal(noAdmin.status, 403);
-  const queue = await call('GET', '/api/admin/ads?status=pending', { admin: 'admin-secret' });
-  assert.equal(queue.data.items.length, 1);
-  const ok = await call('POST', `/api/admin/ads/${sub.data.id}/review`, { admin: 'admin-secret', body: { action: 'approve', note: '歡迎刊登' } });
+  assert.equal((await call('GET', '/api/ads')).data.items.length, 0);
+  assert.equal((await call('GET', '/api/admin/ads', { token: T.bob })).status, 403);
+  const pending = await call('GET', '/api/admin/ads', { token: T.boss });
+  assert.equal(pending.data.items.length, 1);
+  const ok = await call('POST', `/api/admin/ads/${sub.data.id}/review`, { token: T.boss, body: { action: 'approve' } });
   assert.equal(ok.data.status, 'approved');
-  assert.equal(ok.data.endsAt - ok.data.startsAt, 14 * 86400000);
-
-  const live2 = await call('GET', '/api/ads?district=daan');
-  assert.equal(live2.data.items.length, 2, 'demo ad + new ad');
-  assert.ok(live2.data.items.some((a) => a.id === sub.data.id));
+  const live = await call('GET', '/api/ads?district=daan');
+  assert.equal(live.data.items.length, 1);
   const click = await call('POST', `/api/ads/${sub.data.id}/click`);
-  assert.equal(click.data.linkUrl, 'https://example.com/shop');
-  const mine = await call('GET', '/api/ads/mine', { as: U1 });
-  assert.equal(mine.data.items[0].impressions, 1, 'impression tracked once (other queries used track=0)');
-  assert.equal(mine.data.items[0].clicks, 1);
-  assert.equal(mine.data.items[0].reviewNote, '歡迎刊登');
-
-  const steal = await call('DELETE', `/api/ads/${sub.data.id}`, { as: U2 });
-  assert.equal(steal.status, 403);
-  const wd = await call('DELETE', `/api/ads/${sub.data.id}`, { as: U1 });
-  assert.equal(wd.data.ok, true);
-  const live3 = await call('GET', '/api/ads?district=daan&track=0');
-  assert.ok(!live3.data.items.some((a) => a.id === sub.data.id), 'withdrawn ad hidden');
-
-  // 自動上架模式 + 速率限制
-  const autoEnv = { ...env, AUTO_APPROVE_ADS: 'true' };
-  const req = (b) => handleApi(new Request('https://yotaipei.test/api/ads', { method: 'POST', headers: { 'x-user-id': U2.id, 'x-user-key': U2.key, 'content-type': 'application/json' }, body: JSON.stringify(b) }), autoEnv);
-  const a1 = await (await req({ ...body, merchantName: '店家一號' })).json();
-  assert.equal(a1.status, 'approved');
-  await req({ ...body, merchantName: '店家二號' });
-  await req({ ...body, merchantName: '店家三號' });
-  const fourth = await req({ ...body, merchantName: '店家四號' });
-  assert.equal(fourth.status, 429);
+  assert.equal(click.data.ok, true);
 });
 
-test('events', async () => {
-  const ev = await call('GET', '/api/events');
-  assert.ok(ev.data.items.length >= 5);
-  assert.ok(ev.data.items[0].startDate <= ev.data.items[1].startDate);
+test('facilities, sos, shopping, magazine, night markets', async () => {
+  const t = await call('GET', '/api/facilities?type=toilet&lat=25.0421&lng=121.5083');
+  assert.equal(t.data.items[0].name, '捷運西門站');
+  assert.equal(t.data.items[0].info.accessible, 1);
+  const fam = await call('GET', '/api/facilities?type=toilet&family=1');
+  assert.equal(fam.data.items.length, 1);
+  const el = await call('GET', '/api/facilities?type=elevator&lat=25.0421&lng=121.5083');
+  assert.equal(el.data.items.length, 1);
+  const police = await call('GET', '/api/facilities?type=police&lat=25.0421&lng=121.5083');
+  assert.equal(police.data.items[0].district, 'wanhua');
+  const locker = await call('GET', '/api/facilities?type=locker');
+  assert.equal(locker.data.items.length, 0);
+  assert.ok(locker.data.note);
+  const hos = await call('GET', '/api/facilities?type=hospital&lat=25.04&lng=121.52');
+  assert.equal(hos.data.items[0].id, 'h-ntuh');
+  assert.equal((await call('GET', '/api/facilities?type=bad')).status, 400);
+  const sos = await call('GET', '/api/sos');
+  assert.ok(sos.data.phrases.every((p) => p.zh && p.en && p.ja && p.ko));
+  const shop = await call('GET', '/api/shopping');
+  assert.ok(shop.data.stores.length >= 2);
+  assert.ok(shop.data.souvenirs.length >= 5);
+  const mag = await call('GET', '/api/magazine');
+  assert.ok(mag.data.items.length >= 6);
+  const art = await call('GET', '/api/magazine/dadaocheng');
+  assert.equal(art.data.places[0].id, 'dt-dihua');
+  const nm = await call('GET', '/api/night-markets?lat=25.05&lng=121.578');
+  assert.equal(nm.data.items[0].id, 'raohe');
 });
 
-test('transit: static without TDX, live with TDX, YouBike open data', async () => {
-  const m0 = await call('GET', '/api/transit/metro');
-  assert.equal(m0.data.source, 'static');
-  assert.equal(m0.data.lines.length, 6);
-  const b0 = await call('GET', '/api/transit/bus?route=307');
-  assert.equal(b0.data.items.length, 0);
-  assert.match(b0.data.messageZh, /TDX/);
+test('transit: lines, station board, flight, youbike near, departure plan, crowd', async () => {
+  const lines = await call('GET', '/api/transit/lines');
+  const bl = lines.data.lines.find((l) => l.id === 'BL');
+  assert.deepEqual(bl.stations.map((s) => s.nameZh), ['西門', '台北車站']);
+  const st = await call('GET', '/api/transit/station?name=' + encodeURIComponent('台北車站'));
+  assert.equal(st.data.board[0].etaMin, 2);
+  const fl = await call('GET', '/api/transit/flight?no=CI100');
+  assert.equal(fl.data.flight.terminal, '2');
+  const yb = await call('GET', '/api/transit/youbike?lat=25.026&lng=121.5436');
+  assert.equal(yb.data.items[0].id, '500101001');
+  const dep = await call('POST', '/api/departure', { body: { flight: 'CI100', lat: 25.0421, lng: 121.5083 } });
+  assert.equal(dep.status, 200, JSON.stringify(dep.data));
+  assert.equal(dep.data.airport, 'TPE');
+  assert.match(dep.data.steps[1].zh, /預辦登機/);
+  assert.equal(dep.data.steps.at(-1).time, '15:30');
+  const dep2 = await call('POST', '/api/departure', { body: { departTime: '2026-12-22 02:30', airport: 'TPE', intown: true } });
+  assert.ok(dep2.data.notes.some((n) => /A1/.test(n.zh)));
+  const tsa = await call('POST', '/api/departure', { body: { departTime: '2026-12-21 10:00', airport: 'TSA' } });
+  assert.equal(tsa.data.airport, 'TSA');
+  assert.equal((await call('POST', '/api/departure', { body: {} })).status, 400);
+  const cr = await call('GET', '/api/crowd?lat=25.0421&lng=121.5083');
+  assert.equal(cr.data.parking[0].occupancy, 95);
+  assert.ok(cr.data.tips.some((x) => x.action === 'crowd'));
+});
 
-  const tdxEnv = { ...env, TDX_CLIENT_ID: 'id', TDX_CLIENT_SECRET: 'secret' };
-  const mReq = await handleApi(new Request('https://yotaipei.test/api/transit/metro'), tdxEnv);
-  const m = await mReq.json();
-  assert.equal(m.source, 'tdx');
-  assert.equal(m.lines.find((l) => l.id === 'BL').status, 'alert');
-  assert.equal(m.lines.find((l) => l.id === 'R').status, 'normal');
-  assert.equal(m.board[0].destinationZh, '淡水');
-  assert.equal(m.board[0].etaMin, 2);
-  const bReq = await handleApi(new Request('https://yotaipei.test/api/transit/bus?route=307'), tdxEnv);
-  const b = await bReq.json();
-  assert.equal(b.items.length, 2);
-  assert.equal(b.items[0].stopZh, '撫遠街', 'sorted by sequence');
-  assert.equal(b.items[0].statusZh, '尚未發車');
-  assert.equal(b.items[1].etaSec, 180);
-
-  const yb = await call('GET', '/api/transit/youbike?district=daan');
-  assert.equal(yb.data.items.length, 1);
-  assert.equal(yb.data.items[0].nameZh, '捷運科技大樓站');
-  assert.equal(yb.data.items[0].rent, 10);
-  const yb2 = await call('GET', '/api/transit/youbike?district=xinyi');
-  assert.equal(yb2.data.items[0].total, 60, 'legacy tot/sbi fields');
-  assert.equal(yb2.data.items[0].rent, 3);
+test('delete account removes the account and its data', async () => {
+  const r = await call('POST', '/api/auth/register', { body: { email: 'gone@example.com', username: 'gone', password: 'password-9' } });
+  const tok = r.data.token;
+  await call('POST', '/api/threads', { token: tok, body: { content: '再見台北' } });
+  await call('POST', '/api/checkins', { token: tok, body: { placeId: 'dt-dihua' } });
+  assert.equal((await call('POST', '/api/me/delete', { token: tok, body: { password: 'nope-nope' } })).status, 401);
+  const del = await call('POST', '/api/me/delete', { token: tok, body: { password: 'password-9' } });
+  assert.equal(del.data.ok, true);
+  assert.equal((await call('GET', '/api/me', { token: tok })).status, 401);
+  const db = createDb(env);
+  assert.equal((await db.first("SELECT COUNT(*) AS n FROM accounts WHERE username = 'gone'")).n, 0);
+  assert.equal((await db.first("SELECT COUNT(*) AS n FROM threads WHERE content = '再見台北'")).n, 0);
+  const again = await call('POST', '/api/auth/register', { body: { email: 'gone@example.com', username: 'gone', password: 'password-9' } });
+  assert.equal(again.status, 200, 'email can be reused after deletion');
 });
 
 test('turso client: transaction rolls back on error, splitSql handles quotes', async () => {

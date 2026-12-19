@@ -54,9 +54,9 @@ const en = (o) => (o && typeof o === 'object' ? o.En || '' : '');
 /** 捷運路線狀態＋列車即時看板 */
 export async function getMetro(env, fetchImpl = fetch) {
   const hasKey = !!(env.TDX_CLIENT_ID && env.TDX_CLIENT_SECRET);
-  const lines = METRO_LINES.map((l) => ({ ...l, status: hasKey ? 'normal' : 'unknown', messageZh: hasKey ? '營運正常' : '尚未設定 TDX 金鑰，無法取得即時營運狀態', messageEn: hasKey ? 'Normal service' : 'TDX key not configured — live status unavailable' }));
+  const lines = METRO_LINES.map((l) => ({ ...l, status: hasKey ? 'normal' : 'unknown', messageZh: hasKey ? '營運正常' : '目前無法取得營運狀態', messageEn: hasKey ? 'Normal service' : 'Status unavailable' }));
   if (!hasKey) {
-    return { lines, board: [], source: 'static', updatedAt: Date.now(), messageZh: '在 Cloudflare 設定 TDX_CLIENT_ID / TDX_CLIENT_SECRET 後即可顯示即時列車資訊。', messageEn: 'Set TDX_CLIENT_ID / TDX_CLIENT_SECRET on Cloudflare to enable live trains.' };
+    return { lines, board: [], source: 'static', updatedAt: Date.now(), messageZh: '目前無法取得即時列車資訊', messageEn: 'Live trains unavailable' };
   }
   return cached('metro', 30_000, async () => {
     let messageZh = null; let messageEn = null;
@@ -115,7 +115,7 @@ export async function getBusEta(env, route, fetchImpl = fetch) {
   const r = String(route || '').trim().slice(0, 20);
   if (!r) return { route: r, items: [], source: 'none', updatedAt: Date.now(), messageZh: '請輸入路線號碼', messageEn: 'Enter a route number' };
   if (!(env.TDX_CLIENT_ID && env.TDX_CLIENT_SECRET)) {
-    return { route: r, items: [], source: 'static', updatedAt: Date.now(), messageZh: '尚未設定 TDX 金鑰，無法查詢公車即時到站。', messageEn: 'TDX key not configured — live bus ETA unavailable.' };
+    return { route: r, items: [], source: 'static', updatedAt: Date.now(), messageZh: '目前無法取得公車到站資訊', messageEn: 'Bus arrivals unavailable' };
   }
   return cached(`bus:${r}`, 20_000, async () => {
     const data = await tdxGet(env, `/v2/Bus/EstimatedTimeOfArrival/City/Taipei/${encodeURIComponent(r)}`, fetchImpl);
@@ -139,7 +139,7 @@ export async function getBusEta(env, route, fetchImpl = fetch) {
 }
 
 /** YouBike 2.0 即時車位（台北市開放資料，免金鑰） */
-export async function getYouBike(env, { districtZh, q } = {}, fetchImpl = fetch) {
+export async function getYouBike(env, { districtZh, q, lat, lng } = {}, fetchImpl = fetch) {
   const all = await cached('youbike', 60_000, async () => {
     const resp = await fetchImpl(env.YOUBIKE_URL || YOUBIKE_URL, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(15_000) });
     if (!resp.ok) throw new Error(`YouBike HTTP ${resp.status}`);
@@ -166,5 +166,160 @@ export async function getYouBike(env, { districtZh, q } = {}, fetchImpl = fetch)
     const k = String(q).toLowerCase();
     items = items.filter((s) => s.nameZh.includes(q) || s.nameEn.toLowerCase().includes(k) || s.addressZh.includes(q));
   }
+  if (Number.isFinite(lat) && lat) {
+    items = items.map((s) => ({ ...s, distanceM: distM(lat, lng, s.lat, s.lng) })).sort((a, b) => a.distanceM - b.distanceM).slice(0, 30);
+  }
   return { items: items.slice(0, 300), source: 'taipei-opendata', updatedAt: Date.now() };
+}
+
+function distM(aLat, aLng, bLat, bLng) {
+  const R = 6371000; const r = (d) => (d * Math.PI) / 180;
+  const x = Math.sin(r(bLat - aLat) / 2) ** 2 + Math.cos(r(aLat)) * Math.cos(r(bLat)) * Math.sin(r(bLng - aLng) / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(x)));
+}
+
+/** 用 Cache API 存較大的靜態資料（例如車站清單），不同 isolate 共用 */
+export async function edgeCached(key, ttlSec, fn) {
+  const memoKey = `edge:${key}`;
+  const hit = memo.get(memoKey);
+  if (hit && hit.exp > Date.now()) return hit.val;
+  const cache = globalThis.caches?.default;
+  const req = new Request(`https://yotaipei.cache/${encodeURIComponent(key)}`);
+  if (cache) {
+    try {
+      const r = await cache.match(req);
+      if (r) { const val = await r.json(); memo.set(memoKey, { val, exp: Date.now() + 300_000 }); return val; }
+    } catch { /* ignore */ }
+  }
+  const val = await fn();
+  memo.set(memoKey, { val, exp: Date.now() + Math.min(ttlSec * 1000, 3600_000) });
+  if (cache) {
+    try { await cache.put(req, new Response(JSON.stringify(val), { headers: { 'content-type': 'application/json', 'cache-control': `max-age=${ttlSec}` } })); } catch { /* ignore */ }
+  }
+  return val;
+}
+
+const LINE_ORDER = ['BR', 'R', 'G', 'O', 'BL', 'Y'];
+const lineOf = (stationId) => (/^(BR|BL|R|G|O|Y)/.exec(stationId || '') || [])[1] || null;
+
+/** 台北捷運車站（含座標與所屬路線） */
+export async function getStations(env, fetchImpl = fetch) {
+  if (!(env.TDX_CLIENT_ID && env.TDX_CLIENT_SECRET)) return [];
+  return edgeCached('trtc-stations-v2', 86400, async () => {
+    const data = await tdxGet(env, '/v2/Rail/Metro/Station/TRTC', fetchImpl);
+    const byName = new Map();
+    for (const s of Array.isArray(data) ? data : []) {
+      const nameZh = zh(s.StationName);
+      const lat = Number(s.StationPosition?.PositionLat);
+      const lng = Number(s.StationPosition?.PositionLon);
+      const line = lineOf(s.StationID);
+      if (!nameZh || !Number.isFinite(lat) || !line) continue;
+      const cur = byName.get(nameZh);
+      if (cur) { if (!cur.lineIds.includes(line)) cur.lineIds.push(line); cur.ids.push(s.StationID); continue; }
+      byName.set(nameZh, { id: s.StationID, ids: [s.StationID], nameZh, nameEn: en(s.StationName), lat, lng, lineIds: [line] });
+    }
+    return [...byName.values()];
+  });
+}
+
+/** 各線車站順序（下車提醒、到站倒數用） */
+export async function getLines(env, fetchImpl = fetch) {
+  if (!(env.TDX_CLIENT_ID && env.TDX_CLIENT_SECRET)) return { lines: METRO_LINES.map((l) => ({ ...l, stations: [] })) };
+  const data = await edgeCached('trtc-station-of-line-v1', 86400, async () => tdxGet(env, '/v2/Rail/Metro/StationOfLine/TRTC', fetchImpl));
+  const stations = await getStations(env, fetchImpl).catch(() => []);
+  const pos = new Map();
+  for (const s of stations) for (const id of s.ids) pos.set(id, s);
+  const lines = METRO_LINES.map((l) => {
+    const rows = (Array.isArray(data) ? data : []).filter((x) => x.LineID === l.id);
+    // 有些線有多段（例如支線），取最長的一段為主線，其他接在後面
+    const seen = new Set();
+    const list = [];
+    for (const r of rows.sort((a, b) => (b.Stations?.length || 0) - (a.Stations?.length || 0))) {
+      for (const st of (r.Stations || []).slice().sort((a, b) => a.Sequence - b.Sequence)) {
+        if (seen.has(st.StationID)) continue;
+        seen.add(st.StationID);
+        const p = pos.get(st.StationID);
+        list.push({ id: st.StationID, nameZh: zh(st.StationName), nameEn: en(st.StationName), lat: p?.lat ?? null, lng: p?.lng ?? null });
+      }
+    }
+    return { ...l, stations: list };
+  }).sort((a, b) => LINE_ORDER.indexOf(a.id) - LINE_ORDER.indexOf(b.id));
+  return { lines };
+}
+
+/** 單一車站的列車到站倒數 */
+export async function getStationBoard(env, stationName, fetchImpl = fetch) {
+  const all = await getMetro(env, fetchImpl);
+  const name = String(stationName || '').trim();
+  const board = (all.board || []).filter((b) => b.stationZh === name || b.stationEn.toLowerCase() === name.toLowerCase());
+  return { station: name, board, lines: all.lines, updatedAt: all.updatedAt || Date.now() };
+}
+
+/** 捷運出入口無障礙電梯（TDX StationExit） */
+export async function getElevators(env, fetchImpl = fetch) {
+  if (!(env.TDX_CLIENT_ID && env.TDX_CLIENT_SECRET)) return [];
+  return edgeCached('trtc-elevators-v1', 86400, async () => {
+    const data = await tdxGet(env, '/v2/Rail/Metro/StationExit/TRTC', fetchImpl);
+    return (Array.isArray(data) ? data : []).filter((x) => x.Elevator === true || x.Elevator === 1).map((x) => ({
+      id: `${x.StationID}-${x.ExitID}`,
+      nameZh: `${zh(x.StationName)}站 ${x.ExitName ? zh(x.ExitName) : x.ExitID}`.replace(/站站/, '站'),
+      nameEn: `${en(x.StationName)} Stn ${x.ExitName ? en(x.ExitName) || x.ExitID : x.ExitID}`,
+      address: x.LocationDescription || '',
+      lat: Number(x.ExitPosition?.PositionLat) || null,
+      lng: Number(x.ExitPosition?.PositionLon) || null,
+    })).filter((x) => x.lat);
+  });
+}
+
+/** 路外停車場剩餘車位（人潮參考） */
+export async function getParking(env, fetchImpl = fetch) {
+  if (!(env.TDX_CLIENT_ID && env.TDX_CLIENT_SECRET)) return [];
+  const parks = await edgeCached('tpe-carparks-v1', 86400, async () => {
+    const d = await tdxGet(env, '/v1/Parking/OffStreet/CarPark/City/Taipei', fetchImpl);
+    const list = Array.isArray(d) ? d : d?.CarParks || [];
+    return list.map((p) => ({
+      id: p.CarParkID,
+      nameZh: zh(p.CarParkName),
+      nameEn: en(p.CarParkName),
+      lat: Number(p.CarParkPosition?.PositionLat) || null,
+      lng: Number(p.CarParkPosition?.PositionLon) || null,
+      address: p.Address || '',
+    })).filter((p) => p.lat);
+  });
+  const avail = await cached('tpe-parking-avail', 120_000, async () => {
+    const d = await tdxGet(env, '/v1/Parking/OffStreet/ParkingAvailability/City/Taipei', fetchImpl);
+    const list = Array.isArray(d) ? d : d?.ParkingAvailabilities || [];
+    const m = {};
+    for (const a of list) m[a.CarParkID] = { total: Number(a.TotalSpaces ?? a.NumberOfSpaces ?? 0), free: Number(a.AvailableSpaces ?? -1), at: a.DataCollectTime || a.UpdateTime || null };
+    return m;
+  });
+  return parks.map((p) => ({ ...p, ...(avail[p.id] || { total: 0, free: -1, at: null }) })).filter((p) => p.free >= 0 && p.total > 0);
+}
+
+/** 桃園／松山機場航班（TDX FIDS） */
+export async function findFlight(env, flightNo, fetchImpl = fetch) {
+  const code = String(flightNo || '').toUpperCase().replace(/\s+/g, '');
+  if (!/^[A-Z0-9]{2}\d{1,4}[A-Z]?$/.test(code)) return null;
+  if (!(env.TDX_CLIENT_ID && env.TDX_CLIENT_SECRET)) return null;
+  for (const airport of ['TPE', 'TSA']) {
+    const list = await cached(`fids:${airport}`, 120_000, async () => {
+      const d = await tdxGet(env, `/v2/Air/FIDS/Airport/Departure/${airport}`, fetchImpl);
+      return Array.isArray(d) ? d : d?.FIDSDeparture || [];
+    });
+    const hit = list.find((f) => `${f.AirlineID || ''}${f.FlightNumber || ''}`.toUpperCase() === code || String(f.FlightNumber || '').toUpperCase() === code);
+    if (hit) {
+      return {
+        airport,
+        flight: code,
+        airlineId: hit.AirlineID || '',
+        destination: hit.ArrivalAirportID || '',
+        terminal: hit.Terminal || null,
+        gate: hit.Gate || null,
+        scheduled: hit.ScheduleDepartureTime || null,
+        estimated: hit.EstimatedDepartureTime || hit.ActualDepartureTime || null,
+        remark: hit.DepartureRemark || '',
+      };
+    }
+  }
+  return null;
 }

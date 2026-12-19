@@ -2,7 +2,7 @@
 export const CORS_HEADERS = {
   'access-control-allow-origin': '*',
   'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-  'access-control-allow-headers': 'content-type,authorization,x-user-id,x-user-key,x-lang',
+  'access-control-allow-headers': 'content-type,authorization,x-lang',
   'access-control-max-age': '86400',
 };
 

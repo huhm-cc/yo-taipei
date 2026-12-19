@@ -1,41 +1,64 @@
 // 遊台北 YoTaipei REST API 路由（Cloudflare Pages Functions 與本機測試共用）
 import { createDb } from './turso.js';
-import { CORS_HEADERS, errorResponse, json, notFound } from './util.js';
-import * as content from './routes/content.js';
-import * as social from './routes/social.js';
-import * as planner from './routes/planner.js';
-import * as deals from './routes/deals.js';
-import { getMetro, getBusEta, getYouBike } from './transit.js';
-import { DISTRICT_ZH } from './util.js';
+import { CORS_HEADERS, errorResponse, json, notFound, DISTRICT_ZH } from './util.js';
+import * as auth from './auth.js';
+import * as places from './places.js';
+import * as threads from './threads.js';
+import * as planner from './planner.js';
+import * as ads from './ads.js';
+import * as guide from './guide-routes.js';
+import { listFacilities } from './facilities.js';
+import { getMetro, getBusEta, getYouBike, getLines, getStationBoard, findFlight } from './transit.js';
+
+const num = (v) => (v === null || v === '' ? NaN : Number(v));
 
 const routes = [
-  ['GET', '/api/health', content.health],
-  ['GET', '/api/meta', content.meta],
+  ['GET', '/api/health', guide.health],
+  ['GET', '/api/meta', guide.meta],
 
-  ['GET', '/api/weather', content.getWeather],
-  ['POST', '/api/weather/refresh', content.refreshWeather],
-  ['GET', '/api/weather/log', content.weatherLog],
+  ['POST', '/api/auth/register', auth.register],
+  ['POST', '/api/auth/login', auth.login],
+  ['POST', '/api/auth/logout', auth.logout],
+  ['GET', '/api/me', auth.me],
+  ['PUT', '/api/me', auth.updateMe],
+  ['POST', '/api/me/password', auth.changePassword],
+  ['POST', '/api/me/delete', auth.deleteAccount],
 
-  ['GET', '/api/spots', content.listSpots],
-  ['GET', '/api/spots/:id', content.getSpot],
-  ['GET', '/api/favorites', content.listFavorites],
-  ['POST', '/api/favorites', content.addFavorite],
-  ['DELETE', '/api/favorites/:spotId', content.removeFavorite],
-  ['POST', '/api/checkins', content.checkin],
-  ['GET', '/api/events', content.listEvents],
-  ['GET', '/api/me', content.getMe],
-  ['PUT', '/api/me', content.updateMe],
+  ['GET', '/api/weather', guide.getWeather],
 
-  ['GET', '/api/posts', social.listPosts],
-  ['POST', '/api/posts', social.createPost],
-  ['GET', '/api/posts/:id', social.getPost],
-  ['DELETE', '/api/posts/:id', social.deletePost],
-  ['POST', '/api/posts/:id/like', social.toggleLike],
-  ['GET', '/api/posts/:id/comments', social.listComments],
-  ['POST', '/api/posts/:id/comments', social.createComment],
-  ['DELETE', '/api/comments/:id', social.deleteComment],
-  ['POST', '/api/uploads', social.uploadImage],
-  ['GET', '/api/uploads/:id', social.getImage],
+  ['GET', '/api/places', places.listPlaces],
+  ['POST', '/api/places', places.createPlace],
+  ['GET', '/api/places/random', places.randomPlaces],
+  ['GET', '/api/places/suggest', places.suggestPlaces],
+  ['GET', '/api/places/:id', places.getPlace],
+  ['POST', '/api/places/:id/reports', places.reportPlace],
+  ['POST', '/api/places/:id/favorite', places.addFavorite],
+  ['DELETE', '/api/places/:id/favorite', places.removeFavorite],
+  ['GET', '/api/favorites', places.listFavorites],
+  ['GET', '/api/themes', places.listThemes],
+  ['GET', '/api/rain', places.rainShelter],
+
+  ['POST', '/api/checkins', places.checkin],
+  ['GET', '/api/checkins', places.listCheckins],
+  ['DELETE', '/api/checkins/:id', places.deleteCheckin],
+  ['POST', '/api/trips', guide.createTrip],
+  ['GET', '/api/trips', guide.listTrips],
+  ['GET', '/api/trips/:id', guide.getTrip],
+  ['DELETE', '/api/trips/:id', guide.deleteTrip],
+  ['GET', '/api/trips/:id/card.svg', guide.tripCard],
+
+  ['GET', '/api/threads', threads.listThreads],
+  ['POST', '/api/threads', threads.createThread],
+  ['GET', '/api/threads/:id', threads.getThread],
+  ['DELETE', '/api/threads/:id', threads.deleteThread],
+  ['POST', '/api/threads/:id/like', threads.toggleLike],
+  ['POST', '/api/threads/:id/repost', threads.toggleRepost],
+  ['POST', '/api/admin/threads/:id/hide', threads.hideThread],
+  ['GET', '/api/users', threads.searchUsers],
+  ['GET', '/api/users/:username', threads.getProfile],
+  ['POST', '/api/users/:username/follow', threads.toggleFollow],
+  ['POST', '/api/uploads', threads.uploadImage],
+  ['GET', '/api/uploads/:id', threads.getImage],
 
   ['POST', '/api/itineraries/generate', planner.generate],
   ['GET', '/api/itineraries', planner.listItineraries],
@@ -44,25 +67,32 @@ const routes = [
   ['PUT', '/api/itineraries/:id', planner.updateItinerary],
   ['DELETE', '/api/itineraries/:id', planner.deleteItinerary],
 
-  ['GET', '/api/coupons', deals.listCoupons],
-  ['POST', '/api/coupons/:id/redeem', deals.redeemCoupon],
-  ['GET', '/api/me/redemptions', deals.myRedemptions],
-  ['GET', '/api/badges', deals.listBadges],
+  ['GET', '/api/ads', ads.listActiveAds],
+  ['POST', '/api/ads', ads.submitAd],
+  ['GET', '/api/ads/mine', ads.myAds],
+  ['DELETE', '/api/ads/:id', ads.withdrawAd],
+  ['POST', '/api/ads/:id/click', ads.clickAd],
+  ['GET', '/api/admin/ads', ads.adminListAds],
+  ['POST', '/api/admin/ads/:id/review', ads.adminReviewAd],
 
-  ['GET', '/api/ads', deals.listActiveAds],
-  ['POST', '/api/ads', deals.submitAd],
-  ['GET', '/api/ads/mine', deals.myAds],
-  ['DELETE', '/api/ads/:id', deals.withdrawAd],
-  ['POST', '/api/ads/:id/click', deals.clickAd],
-  ['GET', '/api/admin/ads', deals.adminListAds],
-  ['POST', '/api/admin/ads/:id/review', deals.adminReviewAd],
-  ['POST', '/api/admin/posts/:id/hide', social.hidePost],
+  ['GET', '/api/magazine', guide.listMagazine],
+  ['GET', '/api/magazine/:id', guide.getMagazine],
+  ['GET', '/api/night-markets', guide.listNightMarkets],
+  ['GET', '/api/night-markets/:id', guide.getNightMarket],
+  ['GET', '/api/facilities', listFacilities],
+  ['GET', '/api/sos', guide.sos],
+  ['GET', '/api/shopping', guide.shopping],
+  ['POST', '/api/departure', guide.planDeparture],
+  ['GET', '/api/crowd', guide.crowd],
 
   ['GET', '/api/transit/metro', async ({ env }) => getMetro(env)],
+  ['GET', '/api/transit/lines', async ({ env }) => getLines(env)],
+  ['GET', '/api/transit/station', async ({ env, url }) => getStationBoard(env, url.searchParams.get('name'))],
   ['GET', '/api/transit/bus', async ({ env, url }) => getBusEta(env, url.searchParams.get('route'))],
+  ['GET', '/api/transit/flight', async ({ env, url }) => ({ flight: await findFlight(env, url.searchParams.get('no')) })],
   ['GET', '/api/transit/youbike', async ({ env, url }) => {
     const d = url.searchParams.get('district');
-    return getYouBike(env, { districtZh: d ? DISTRICT_ZH[d] || d : null, q: url.searchParams.get('q') });
+    return getYouBike(env, { districtZh: d ? DISTRICT_ZH[d] || d : null, q: url.searchParams.get('q'), lat: num(url.searchParams.get('lat')), lng: num(url.searchParams.get('lng')) });
   }],
 ].map(([method, pattern, handler]) => ({ method, parts: pattern.split('/').filter(Boolean), handler }));
 
@@ -87,7 +117,7 @@ function match(method, pathname) {
 
 /**
  * @param {Request} request
- * @param {object} env Cloudflare 環境變數 / bindings
+ * @param {object} env
  * @param {{waitUntil?: (p: Promise<any>) => void, db?: any}} ctx
  */
 export async function handleApi(request, env, ctx = {}) {
@@ -103,7 +133,9 @@ export async function handleApi(request, env, ctx = {}) {
     const waitUntil = ctx.waitUntil ? (p) => ctx.waitUntil(p) : (p) => { p?.catch?.(() => {}); };
     const result = await route.handler({ request, env, db, url, params, waitUntil });
     if (result instanceof Response) return result;
-    return json(result);
+    // 公開讀取的資料可以給瀏覽器短暫快取
+    const cacheable = request.method === 'GET' && /^\/api\/(meta|magazine|themes|night-markets$|sos|shopping|transit\/lines)/.test(url.pathname);
+    return json(result, 200, cacheable ? { 'cache-control': 'public, max-age=300' } : {});
   } catch (err) {
     return errorResponse(err);
   }

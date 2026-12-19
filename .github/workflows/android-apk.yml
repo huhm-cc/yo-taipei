@@ -39,6 +39,14 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch & subset Noto Sans fonts
+        run: |
+          pip install --quiet fonttools
+          python3 scripts/fetch-fonts.py
+
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Decode release keystore

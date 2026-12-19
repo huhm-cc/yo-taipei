@@ -1,6 +1,7 @@
 package cc.huhm.yotaipei
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.text.font.FontFamily
 
 /** 簡單的鍵值儲存（Android = SharedPreferences、Web = localStorage） */
 interface KeyValueStore {
@@ -8,9 +9,6 @@ interface KeyValueStore {
     fun put(key: String, value: String)
     fun remove(key: String)
 }
-
-/** 平台名稱，例如 Android / Web */
-expect fun platformName(): String
 
 expect fun platformIsWeb(): Boolean
 
@@ -25,13 +23,36 @@ expect fun appVersionName(): String
 
 expect fun createKeyValueStore(): KeyValueStore
 
-/**
- * 選擇圖片並回傳 data URL（已縮圖壓縮），取消則回傳 null。
- * 回傳值是啟動選圖器的函式。
- */
+/** 分享文字或連結（Android 分享面板、Web navigator.share 或複製） */
+expect fun shareText(text: String)
+
+/** 朗讀（語音導覽）；lang = "zh-TW" / "en-US" */
+expect fun speak(text: String, lang: String)
+
+expect fun stopSpeaking()
+
+/** 震動＋系統通知（下車提醒用） */
+expect fun alertUser(title: String, body: String)
+
+/** 網址參數（Web 用，Android 回傳 null） */
+expect fun startupParam(name: String): String?
+
+/** 選擇圖片並回傳 data URL（已縮圖壓縮），取消則回傳 null */
 @Composable
 expect fun rememberImagePicker(onResult: (String?) -> Unit): () -> Unit
+
+/** 取得目前位置；結果 (lat, lng) 或 null（拒絕／失敗） */
+@Composable
+expect fun rememberLocationRequester(onResult: (Pair<Double, Double>?) -> Unit): () -> Unit
 
 /** Android 返回鍵；Web 不處理 */
 @Composable
 expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
+
+/** 介面字型：Android 用系統字型；Web 用打包的思源黑體 */
+@Composable
+expect fun appFontFamily(): FontFamily
+
+/** 韓文字型（求助卡），Android 用系統字型 */
+@Composable
+expect fun koreanFontFamily(): FontFamily

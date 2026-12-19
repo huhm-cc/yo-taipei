@@ -5,176 +5,185 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import cc.huhm.yotaipei.data.Account
+import cc.huhm.yotaipei.data.AccountStats
+import cc.huhm.yotaipei.data.Api
+import cc.huhm.yotaipei.data.ApiException
+import cc.huhm.yotaipei.data.Meta
+import cc.huhm.yotaipei.data.Session
+import cc.huhm.yotaipei.data.WeatherResponse
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.coroutines.cancellation.CancellationException
 
-/** 底部 5 格掌機導覽 */
-enum class Tab { Explore, Feed, Planner, Transit, Deals }
+enum class Tab { Explore, Threads, Transit, Essentials, Me }
 
-/** 子頁面 */
 sealed class Route {
-    data class SpotDetail(val id: String) : Route()
+    data class PlaceDetail(val id: String) : Route()
+    data class PlaceList(val titleZh: String, val titleEn: String, val params: Map<String, String>) : Route()
+    data object Themes : Route()
+    data object Wheel : Route()
+    data object Gacha : Route()
+    data object Magazine : Route()
+    data class Article(val id: String) : Route()
+    data object NightMarkets : Route()
+    data class NightMarket(val id: String) : Route()
+    data object Rain : Route()
+    data object Planner : Route()
+    data class ThreadDetail(val id: String) : Route()
+    data class Compose(val parentId: String? = null, val quoteId: String? = null, val preview: String? = null) : Route()
+    data class Profile(val username: String) : Route()
+    data class Facility(val type: String) : Route()
+    data object Sos : Route()
+    data object HelpCard : Route()
+    data object Shopping : Route()
+    data object Departure : Route()
+    data object Alarm : Route()
     data object Favorites : Route()
-    data class PostDetail(val id: String) : Route()
-    data class ComposePost(val spotId: String? = null, val districtId: String? = null) : Route()
-    data class WeatherDetail(val districtId: String) : Route()
+    data object TripMap : Route()
+    data object Itineraries : Route()
+    data object Settings : Route()
+    data object EditProfile : Route()
+    data class Legal(val privacy: Boolean) : Route()
     data object AdSubmit : Route()
     data object MyAds : Route()
     data object AdAdmin : Route()
-    data object Settings : Route()
 }
 
-/** 全域 App 狀態：導覽、共用資料（Meta、氣象、景點清單、首頁廣告）與各頁面狀態 */
-class AppState(val session: Session, val api: YoApi, private val scope: CoroutineScope) {
-    var tab by mutableStateOf(Tab.Explore)
-        private set
-    val stack = mutableStateListOf<Route>()
-
+class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
+    var account by mutableStateOf<Account?>(null)
+    var stats by mutableStateOf(AccountStats())
     var meta by mutableStateOf<Meta?>(null)
     var weather by mutableStateOf<WeatherResponse?>(null)
-    var weatherLoading by mutableStateOf(false)
-    var weatherError by mutableStateOf<String?>(null)
-    var allSpots by mutableStateOf<List<Spot>>(emptyList())
-    var homeAds by mutableStateOf<List<Ad>>(emptyList())
-
+    var tab by mutableStateOf(Tab.Explore)
+    val stack = mutableStateListOf<Route>()
     var toastMessage by mutableStateOf<String?>(null)
     var dialog by mutableStateOf<(@Composable () -> Unit)?>(null)
-    var phoneFrame by mutableStateOf(false)
+    var locating by mutableStateOf(false)
 
-    val s: Strings get() = stringsFor(session.lang)
+    /** 由 App 注入的定位啟動器 */
+    var locate: (() -> Unit)? = null
+    private val locationWaiters = mutableListOf<(Pair<Double, Double>?) -> Unit>()
 
-    val explore = ExploreModel(this)
-    val feed = FeedModel(this)
-    val planner = PlannerModel(this)
-    val transit = TransitModel(this)
-    val deals = DealsModel(this)
+    val lat: Double? get() = session.lastLat
+    val lng: Double? get() = session.lastLng
+    val lang: Lang get() = session.lang
 
-    fun selectTab(t: Tab) {
-        tab = t
-        stack.clear()
-        dialog = null
+    init {
+        session.accountJson?.let { raw -> account = runCatching { api.json.decodeFromString(Account.serializer(), raw) }.getOrNull() }
+        api.onUnauthorized = { signOutLocal() }
     }
 
-    fun push(route: Route) {
-        stack.add(route)
-    }
+    fun tr(zh: String, en: String) = if (session.lang == Lang.ZH) zh else en
+
+    fun navigate(route: Route) { stack.add(route) }
 
     fun back(): Boolean {
-        if (dialog != null) {
-            dialog = null
-            return true
-        }
-        if (stack.isNotEmpty()) {
-            stack.removeAt(stack.lastIndex)
-            return true
-        }
+        if (dialog != null) { dialog = null; return true }
+        if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); return true }
+        if (tab != Tab.Explore) { tab = Tab.Explore; return true }
         return false
     }
 
-    fun toast(message: String) {
-        toastMessage = message
+    fun selectTab(t: Tab) {
+        stack.clear()
+        tab = t
     }
 
-    fun showDialog(content: @Composable () -> Unit) {
-        dialog = content
+    fun toast(msg: String) { toastMessage = msg }
+
+    fun errorText(e: Throwable): String = (e as? ApiException)?.message ?: e.message ?: tr("發生錯誤", "Something went wrong")
+
+    /** 執行 API，錯誤顯示提示 */
+    fun act(block: suspend () -> Unit) {
+        scope.launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                toast(errorText(e))
+            }
+        }
     }
 
-    fun closeDialog() {
+    fun onSignedIn(acc: Account, token: String) {
+        session.updateToken(token)
+        setAccount(acc)
+        stack.clear()
+        tab = Tab.Explore
+        refreshBasics()
+    }
+
+    fun setAccount(acc: Account) {
+        account = acc
+        session.accountJson = api.json.encodeToString(Account.serializer(), acc)
+    }
+
+    fun signOutLocal() {
+        session.updateToken(null)
+        session.accountJson = null
+        account = null
+        stack.clear()
         dialog = null
+        tab = Tab.Explore
     }
 
-    fun launch(block: suspend CoroutineScope.() -> Unit): Job = scope.launch(block = block)
-
-    fun errorText(e: Throwable): String = when (e) {
-        is ApiException -> e.message ?: s.genericError
-        else -> s.genericError
-    }
-
-    /** 包裝 API 呼叫：失敗時以 toast 提示 */
-    fun runSafe(block: suspend CoroutineScope.() -> Unit): Job = launch {
-        try {
-            block()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            toast(errorText(e))
+    fun signOut() {
+        scope.launch {
+            runCatching { api.logout() }
+            signOutLocal()
         }
     }
 
     fun refreshBasics() {
-        loadMeta()
+        if (!session.loggedIn) return
+        scope.launch { runCatching { api.me() }.onSuccess { setAccount(it.account); stats = it.stats } }
+        scope.launch { runCatching { api.meta() }.onSuccess { meta = it } }
         loadWeather()
-        loadAllSpots()
-        loadHomeAds()
     }
 
-    fun loadMeta() = launch {
-        try {
-            meta = api.meta()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (ignored: Throwable) {
+    fun loadWeather() {
+        scope.launch { runCatching { api.weather() }.onSuccess { weather = it } }
+    }
+
+    /** 要求定位；有結果時回呼（拒絕時回傳上次位置或 null） */
+    fun requestLocation(onResult: (Pair<Double, Double>?) -> Unit = {}) {
+        val launcher = locate
+        if (launcher == null) { onResult(currentLocation()); return }
+        locationWaiters.add(onResult)
+        if (!locating) {
+            locating = true
+            launcher()
         }
     }
 
-    fun loadWeather() = launch {
-        weatherLoading = true
-        weatherError = null
-        try {
-            weather = api.weather()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            weatherError = errorText(e)
-        } finally {
-            weatherLoading = false
+    fun onLocation(result: Pair<Double, Double>?) {
+        locating = false
+        if (result != null) {
+            val (la, ln) = result
+            // 只接受大台北附近的座標，避免定位錯誤導致排序異常
+            if (la in 24.6..25.4 && ln in 121.2..122.0) session.updateLocation(la, ln)
         }
+        val waiters = locationWaiters.toList()
+        locationWaiters.clear()
+        waiters.forEach { it(currentLocation()) }
     }
 
-    fun loadAllSpots() = launch {
-        try {
-            allSpots = api.spots().items
-        } catch (e: CancellationException) {
-            throw e
-        } catch (ignored: Throwable) {
-        }
+    fun currentLocation(): Pair<Double, Double>? {
+        val la = session.lastLat
+        val ln = session.lastLng
+        return if (la != null && ln != null) la to ln else null
     }
 
-    fun loadHomeAds() = launch {
-        try {
-            homeAds = api.ads(limit = 6).items
-        } catch (e: CancellationException) {
-            throw e
-        } catch (ignored: Throwable) {
-        }
-    }
-
-    fun weatherFor(districtId: String?): DistrictWeather? =
-        weather?.items?.firstOrNull { it.districtId == (districtId ?: "zhongzheng") }
-
-    val weatherMap: Map<String, DistrictWeather>
-        get() = weather?.items?.associateBy { it.districtId } ?: emptyMap()
-
-    fun spotById(id: String?): Spot? = if (id == null) null else allSpots.firstOrNull { it.id == id }
-
-    /** 點擊廣告：記錄點擊並顯示詳細資訊 */
-    fun openAd(ad: Ad) {
-        launch {
-            try {
-                api.clickAd(ad.id)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (ignored: Throwable) {
-            }
-        }
-        showDialog { AdDetailDialog(this, ad) }
-    }
-
-    /** 顯示徽章解鎖慶祝 */
-    fun celebrateBadge(districtId: String) {
-        showDialog { BadgeUnlockedDialog(this, districtId) }
-        deals.loadBadges()
+    /** 依目前位置推算行政區 */
+    fun nearestDistrict(): String? {
+        val loc = currentLocation() ?: return null
+        val list = meta?.districts ?: return null
+        return list.filter { it.lat != null && it.lng != null }.minByOrNull {
+            val dl = it.lat!! - loc.first
+            val dn = it.lng!! - loc.second
+            dl * dl + dn * dn
+        }?.id
     }
 }

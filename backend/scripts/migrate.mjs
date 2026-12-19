@@ -1,36 +1,48 @@
-// 對 Turso 執行 database/schema.sql（加 --seed 再匯入 database/seed.sql）
-// 用法：
-//   TURSO_DATABASE_URL=libsql://xxx.turso.io TURSO_AUTH_TOKEN=xxx node scripts/migrate.mjs --seed
-// 也可以用官方 CLI：turso db shell <db> < database/schema.sql
+// 對 Turso 執行資料庫遷移：
+//   1. schema 版本 < 2 時先執行 database/migrations/002_reset.sql（移除 v1 資料表）
+//   2. 執行 database/schema.sql
+//   3. 種子資料：--seed 一定匯入；--seed-if-empty 在資料庫沒有店家或種子內容有變動時匯入（INSERT OR IGNORE）
+// 用法：TURSO_DATABASE_URL=libsql://xxx.turso.io TURSO_AUTH_TOKEN=xxx node scripts/migrate.mjs --seed-if-empty
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { createDb, splitSql } from '../src/turso.js';
 
+const SCHEMA_VERSION = '2';
 const env = { TURSO_DATABASE_URL: process.env.TURSO_DATABASE_URL, TURSO_AUTH_TOKEN: process.env.TURSO_AUTH_TOKEN };
 if (!env.TURSO_DATABASE_URL) {
   console.error('請先設定環境變數 TURSO_DATABASE_URL（與 TURSO_AUTH_TOKEN）');
   process.exit(1);
 }
 const db = createDb(env);
-const files = ['../../database/schema.sql'];
+const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+
+async function runSql(label, sql) {
+  const stmts = splitSql(sql).filter((s) => !/^PRAGMA\s+foreign_keys/i.test(s));
+  for (let i = 0; i < stmts.length; i += 20) await db.many(stmts.slice(i, i + 20).map((s) => ({ sql: s })));
+  console.log(`✔ ${label}：${stmts.length} 句 SQL`);
+}
+
+let version = '0';
+try {
+  version = (await db.first("SELECT value FROM schema_meta WHERE key = 'schema_version'"))?.value || '0';
+} catch { version = '0'; }
+
+if (Number(version) < 2) await runSql('migrations/002_reset.sql', read('../../database/migrations/002_reset.sql'));
+await runSql('schema.sql', read('../../database/schema.sql'));
+await db.execute("INSERT INTO schema_meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [SCHEMA_VERSION]);
+
+const seedSql = read('../../database/seed.sql');
+const seedHash = createHash('sha256').update(seedSql).digest('hex').slice(0, 16);
 let seed = process.argv.includes('--seed');
 if (!seed && process.argv.includes('--seed-if-empty')) {
-  // 先建表，再看是否已有景點資料
-  const schema = splitSql(readFileSync(new URL('../../database/schema.sql', import.meta.url), 'utf8')).filter((s) => !/^PRAGMA\s+foreign_keys/i.test(s));
-  for (let i = 0; i < schema.length; i += 20) await db.many(schema.slice(i, i + 20).map((s) => ({ sql: s })));
-  const row = await db.first('SELECT COUNT(*) AS n FROM spots');
-  seed = (row?.n ?? 0) === 0;
-  console.log(seed ? '資料庫是空的，將匯入種子資料' : `已有 ${row.n} 筆景點，略過種子資料`);
+  const n = (await db.first('SELECT COUNT(*) AS n FROM places'))?.n ?? 0;
+  const last = (await db.first("SELECT value FROM schema_meta WHERE key = 'seed_hash'"))?.value;
+  seed = n === 0 || last !== seedHash;
+  console.log(seed ? `匯入種子資料（目前 ${n} 筆店家）` : `種子資料未變動，略過（${n} 筆店家）`);
 }
-if (seed) files.push('../../database/seed.sql');
-
-for (const f of files) {
-  const sql = readFileSync(new URL(f, import.meta.url), 'utf8');
-  const stmts = splitSql(sql).filter((s) => !/^PRAGMA\s+foreign_keys/i.test(s));
-  // 分批送出，避免單一請求過大
-  for (let i = 0; i < stmts.length; i += 20) {
-    await db.many(stmts.slice(i, i + 20).map((s) => ({ sql: s })));
-  }
-  console.log(`✔ ${f.replace('../../', '')}：${stmts.length} 句 SQL 已執行`);
+if (seed) {
+  await runSql('seed.sql', seedSql);
+  await db.execute("INSERT INTO schema_meta (key, value) VALUES ('seed_hash', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [seedHash]);
 }
-const counts = await db.first('SELECT (SELECT COUNT(*) FROM districts) AS districts, (SELECT COUNT(*) FROM spots) AS spots, (SELECT COUNT(*) FROM coupons) AS coupons');
+const counts = await db.first('SELECT (SELECT COUNT(*) FROM districts) AS districts, (SELECT COUNT(*) FROM places) AS places, (SELECT COUNT(*) FROM accounts) AS accounts');
 console.log('目前資料：', counts);

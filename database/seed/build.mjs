@@ -1,12 +1,15 @@
-// 由 data.mjs 產生 database/seed.sql
+// 產生 database/seed.sql：行政區 + 店家景點資料庫（編輯整理 + OSM/Wikidata 500 筆 + 補充旅館與夜市攤位）
 // 用法：node database/seed/build.mjs
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { districts, spots, coupons, events, ads, posts } from './data.mjs';
+import { districts, spots } from './data.mjs';
+import { parsePlacesMarkdown, districtOf } from './places-md.mjs';
+import { extraHotels, stalls } from './curated.mjs';
+import { NIGHT_MARKETS } from '../../backend/src/guides.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const BASE = Date.parse('2026-12-19T00:00:00Z');
+const BASE = Date.parse('2026-12-20T00:00:00Z');
 
 const q = (v) => {
   if (v === null || v === undefined) return 'NULL';
@@ -14,41 +17,71 @@ const q = (v) => {
   return `'${String(v).replace(/'/g, "''")}'`;
 };
 const row = (vals) => `(${vals.map(q).join(', ')})`;
+const tagStr = (arr) => (arr.length ? `,${[...new Set(arr)].join(',')},` : '');
+
+// 編輯景點的 c/tags 轉成新分類
+function curatedCategory(s) {
+  const t = s.tags || '';
+  if (s.c === 'stay') return ['hotel', 'stay'];
+  if (s.c === 'food') return [t.includes('nightmarket') ? 'nightmarket' : 'restaurant', 'food'];
+  if (/museum|art/.test(s.icon) || /美術館|博物館|藝術館/.test(s.zh)) return ['museum', 'sight'];
+  if (/trail|mountain|park/.test(s.icon) || t.includes('trail')) return ['park', 'sight'];
+  if (/temple/.test(s.icon) || /宮|寺|廟/.test(s.zh)) return ['temple', 'sight'];
+  return ['attraction', 'sight'];
+}
+
+const places = [];
+for (const s of spots) {
+  const [category, grp] = curatedCategory(s);
+  const tags = (s.tags || '').split(',').filter(Boolean);
+  if (tags.includes('family')) tags.push('kids');
+  if (s.indoor) tags.push('indoor');
+  places.push({
+    id: s.id, source: 'curated', sourceRef: null, name: s.zh, nameEn: s.en, typeLabel: '', category, grp,
+    district: s.d, address: s.azh, phone: null, hours: s.hzh, website: null, lat: s.lat, lng: s.lng,
+    tags, budget: s.p, descZh: s.dzh, descEn: s.den,
+    info: { addressEn: s.aen, hoursEn: s.hen, transportZh: s.tzh, transportEn: s.ten },
+  });
+}
+
+const norm = (x) => (x || '').replace(/[（(].*?[）)]/g, '').replace(/\s/g, '').replace(/臺/g, '台');
+const curatedNames = places.map((p) => norm(p.name));
+let dup = 0;
+for (const r of parsePlacesMarkdown(join(here, '..', 'source', 'taipei_500_places.md'))) {
+  const n = norm(r.name);
+  if (n.length >= 3 && curatedNames.some((c) => c === n || (c.length >= 4 && (c.includes(n) || n.includes(c))))) { dup++; continue; }
+  places.push({ ...r, grp: r.group, descZh: '', descEn: '' });
+}
+
+for (const [id, d, name, nameEn, address, phone, lat, lng, budget, tags] of extraHotels) {
+  if (curatedNames.includes(norm(name))) continue;
+  places.push({ id, source: 'curated', sourceRef: null, name, nameEn, typeLabel: '飯店／旅館', category: 'hotel', grp: 'stay', district: d || districtOf(address, lat, lng), address, phone, hours: null, website: null, lat, lng, tags: tags.split(','), budget, descZh: '', descEn: '', info: {} });
+}
+
+const marketById = Object.fromEntries(NIGHT_MARKETS.map((m) => [m.id, m]));
+for (const [id, marketId, name, nameEn, note] of stalls) {
+  const m = marketById[marketId];
+  places.push({ id, source: 'curated', sourceRef: null, name, nameEn, typeLabel: '夜市攤位', category: 'stall', grp: 'food', district: m.district, address: m.nameZh, phone: null, hours: null, website: null, lat: m.lat, lng: m.lng, tags: ['takeaway'], budget: 1, descZh: note, descEn: '', info: {}, marketId });
+}
 
 const out = [];
 out.push('-- 遊台北 YoTaipei 種子資料（由 database/seed/build.mjs 產生，請勿手動編輯）');
 out.push('-- 可重複執行：全部使用 INSERT OR IGNORE');
 out.push('');
-
 out.push('INSERT OR IGNORE INTO districts (id, name_zh, name_en, sort_order, lat, lng) VALUES');
 out.push(districts.map((d) => row([d.id, d.nameZh, d.nameEn, d.sort, d.lat, d.lng])).join(',\n') + ';');
 out.push('');
-
-out.push('INSERT OR IGNORE INTO spots (id, district_id, category, name_zh, name_en, desc_zh, desc_en, address_zh, address_en, hours_zh, hours_en, transport_zh, transport_en, tags, indoor, lat, lng, icon, rating, price_level, created_at) VALUES');
-out.push(spots.map((s, i) => row([s.id, s.d, s.c, s.zh, s.en, s.dzh, s.den, s.azh, s.aen, s.hzh, s.hen, s.tzh, s.ten, s.tags, s.indoor, s.lat, s.lng, s.icon, s.r, s.p, BASE + i * 1000])).join(',\n') + ';');
+const cols = 'id, source, source_ref, name, name_en, type_label, category, grp, district_id, address, phone, hours, website, lat, lng, tags, budget, desc_zh, desc_en, info_json, market_id, created_at, updated_at';
+for (let i = 0; i < places.length; i += 50) {
+  const chunk = places.slice(i, i + 50);
+  out.push(`INSERT OR IGNORE INTO places (${cols}) VALUES`);
+  out.push(chunk.map((p, j) => row([
+    p.id, p.source, p.sourceRef, p.name, p.nameEn || null, p.typeLabel || '', p.category, p.grp, p.district || null,
+    p.address || null, p.phone || null, p.hours || null, p.website || null, p.lat ?? null, p.lng ?? null, tagStr(p.tags || []),
+    p.budget ?? null, p.descZh || '', p.descEn || '', JSON.stringify(p.info || {}), p.marketId || null, BASE + (i + j) * 1000, BASE + (i + j) * 1000,
+  ])).join(',\n') + ';');
+}
 out.push('');
-
-out.push('INSERT OR IGNORE INTO coupons (id, merchant_zh, merchant_en, district_id, spot_id, title_zh, title_en, desc_zh, desc_en, discount_label, valid_until, stock, active, created_at) VALUES');
-out.push(coupons.map((c, i) => row([...c, 1, BASE + i * 1000])).join(',\n') + ';');
-out.push('');
-
-out.push('INSERT OR IGNORE INTO events (id, district_id, title_zh, title_en, desc_zh, desc_en, venue_zh, venue_en, start_date, end_date, tags, created_at) VALUES');
-out.push(events.map((e, i) => row([...e, BASE + i * 1000])).join(',\n') + ';');
-out.push('');
-
-// 官方帳號（key_hash 為隨機值，無法被登入，只用來擁有示範內容）
-out.push("INSERT OR IGNORE INTO users (id, key_hash, nickname, created_at, last_seen) VALUES");
-out.push(row(['yotaipei-official', 'locked-official-account-0000000000000000000000000000000000000000', '包仔官方', BASE, BASE]) + ';');
-out.push('');
-
-out.push('INSERT OR IGNORE INTO posts (id, user_id, nickname, title, content, district_id, tag, sticker, image_url, spot_id, like_count, comment_count, hidden, created_at, updated_at) VALUES');
-out.push(posts.map((p, i) => row([...p, 0, 0, 0, BASE + i * 60000, BASE + i * 60000])).join(',\n') + ';');
-out.push('');
-
-const DAY = 86400000;
-out.push('INSERT OR IGNORE INTO ads (id, user_id, merchant_name, district_id, category, headline, description, offer_text, contact_email, plan_days, status, starts_at, ends_at, impressions, clicks, created_at, reviewed_at) VALUES');
-out.push(ads.map((a, i) => row([a[0], 'yotaipei-official', a[1], a[2], a[3], a[4], a[5], a[6], a[7], 30, 'approved', BASE, BASE + 365 * DAY, 0, 0, BASE + i * 1000, BASE])).join(',\n') + ';');
-out.push('');
-
 writeFileSync(join(here, '..', 'seed.sql'), out.join('\n'), 'utf8');
-console.log(`seed.sql: ${districts.length} districts, ${spots.length} spots, ${coupons.length} coupons, ${events.length} events, ${posts.length} posts, ${ads.length} ads`);
+const noDistrict = places.filter((p) => !p.district).length;
+console.log(`seed.sql: ${districts.length} districts, ${places.length} places（略過重複 ${dup}、未知行政區 ${noDistrict}）`);

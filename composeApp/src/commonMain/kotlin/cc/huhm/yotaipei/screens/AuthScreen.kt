@@ -1,0 +1,183 @@
+package cc.huhm.yotaipei.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import cc.huhm.yotaipei.AppState
+import cc.huhm.yotaipei.Lang
+import cc.huhm.yotaipei.t
+import cc.huhm.yotaipei.ui.Field
+import cc.huhm.yotaipei.ui.IconAction
+import cc.huhm.yotaipei.ui.PrimaryButton
+import cc.huhm.yotaipei.ui.Segmented
+import cc.huhm.yotaipei.ui.TextAction
+import cc.huhm.yotaipei.ui.Yo
+import kotlinx.coroutines.launch
+
+@Composable
+fun AuthScreen(app: AppState) {
+    var legal by remember { mutableStateOf<Boolean?>(null) }
+    val showLegal = legal
+    if (showLegal != null) {
+        Column(Modifier.fillMaxSize()) {
+            Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconAction(Icons.AutoMirrored.Outlined.ArrowBack, t("返回", "Back"), { legal = null }, tint = Yo.colors.text)
+                Text(if (showLegal) t("隱私權政策", "Privacy policy") else t("服務條款", "Terms of service"), style = Yo.type.heading)
+            }
+            LegalScreen(showLegal)
+        }
+        return
+    }
+    val scope = rememberCoroutineScope()
+    var mode by remember { mutableStateOf("register") }
+    var email by remember { mutableStateOf("") }
+    var username by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val c = Yo.colors
+
+    fun submit() {
+        error = null
+        busy = true
+        scope.launch {
+            try {
+                val r = if (mode == "register") app.api.register(email.trim(), username.trim(), password) else app.api.login(email.trim(), password)
+                app.onSignedIn(r.account, r.token)
+            } catch (e: Throwable) {
+                error = app.errorText(e)
+            }
+            busy = false
+        }
+    }
+
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
+        Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(t("遊台北", "YoTaipei"), style = Yo.type.display, color = c.text, modifier = Modifier.weight(1f))
+                TextAction(if (app.lang == Lang.ZH) "English" else "中文", { app.session.updateLang(if (app.lang == Lang.ZH) Lang.EN else Lang.ZH) }, color = c.textSecondary)
+            }
+            Text(t("找店、看捷運、雨天改道、和在地人聊台北", "Find places, check the MRT, dodge the rain and talk Taipei with locals"), style = Yo.type.body, color = c.textSecondary)
+            Spacer(Modifier.height(4.dp))
+            Segmented(
+                listOf("register" to t("註冊", "Sign up"), "login" to t("登入", "Sign in")),
+                mode,
+                { mode = it; error = null },
+                Modifier.fillMaxWidth(),
+            )
+            if (mode == "register") {
+                Field(email, { email = it }, t("Email", "Email"), "name@example.com", keyboardType = KeyboardType.Email)
+                Field(username, { username = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' || ch == '.' }.take(24) }, t("使用者名稱", "Username"), t("英文、數字、底線，3–24 字", "Letters, numbers, _ — 3 to 24"))
+                Field(password, { password = it }, t("密碼", "Password"), t("至少 8 個字元", "At least 8 characters"), password = true)
+            } else {
+                Field(email, { email = it }, t("Email 或使用者名稱", "Email or username"), "", keyboardType = KeyboardType.Email)
+                Field(password, { password = it }, t("密碼", "Password"), "", password = true)
+            }
+            val err = error
+            if (err != null) Text(err, style = Yo.type.small, color = c.bad)
+            val ready = if (mode == "register") email.contains("@") && username.length >= 3 && password.length >= 8 else email.isNotBlank() && password.isNotBlank()
+            PrimaryButton(if (mode == "register") t("建立帳號", "Create account") else t("登入", "Sign in"), { submit() }, Modifier.fillMaxWidth(), enabled = ready, loading = busy)
+            if (mode == "register") {
+                Text(t("建立帳號即表示你同意服務條款與隱私權政策。", "By creating an account you agree to the Terms and the Privacy policy."), style = Yo.type.small, color = c.textMuted)
+            }
+            Row {
+                TextAction(t("服務條款", "Terms"), { legal = false }, color = c.textSecondary)
+                TextAction(t("隱私權政策", "Privacy"), { legal = true }, color = c.textSecondary)
+            }
+        }
+    }
+}
+
+@Composable
+fun LegalScreen(privacy: Boolean) {
+    val sections = if (privacy) privacySections() else termsSections()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(t("最後更新：2026 年 12 月 20 日", "Last updated: December 20, 2026"), style = Yo.type.small, color = Yo.colors.textMuted)
+        for ((title, body) in sections) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, style = Yo.type.heading, color = Yo.colors.text)
+                Text(body, style = Yo.type.body, color = Yo.colors.textSecondary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun privacySections(): List<Pair<String, String>> = listOf(
+    t("我們收集的資料", "What we collect") to t(
+        "註冊時的 Email、使用者名稱與密碼（密碼只以加鹽雜湊儲存，我們看不到原文）；你主動發佈的串文、回覆、圖片、打卡、收藏、店家回報與免費刊登內容；以及使用定位功能時傳送的座標。",
+        "Your email, username and password at sign-up (passwords are stored only as salted hashes); the threads, replies, images, check-ins, saved places, place reports and free listings you post; and coordinates when you use location features.",
+    ),
+    t("定位", "Location") to t(
+        "定位只在你允許後使用，用來排序附近的店家、設施與天氣。座標只隨當次查詢送出，除非你選擇打卡，否則不會保存在你的帳號中。",
+        "Location is used only after you allow it, to sort nearby places, facilities and weather. Coordinates are sent with each query and are not stored on your account unless you check in.",
+    ),
+    t("資料用途", "How we use it") to t(
+        "提供登入、顯示你的內容、產生行程與旅程卡片、防止濫用。我們不販售個人資料，也不投放第三方追蹤廣告。",
+        "To sign you in, show your content, build itineraries and trip cards, and prevent abuse. We don't sell personal data or run third-party tracking ads.",
+    ),
+    t("第三方服務", "Third-party services") to t(
+        "資料存放於 Turso 資料庫，網站與 API 由 Cloudflare 提供。天氣、交通與設施資料來自中央氣象署、交通部 TDX 與臺北市資料大平臺；AI 行程會把你選擇的條件（不含個人資料）送到 NVIDIA 模型服務。",
+        "Data is stored in a Turso database and served by Cloudflare. Weather, transit and facility data come from the Central Weather Administration, MOTC TDX and Data.Taipei. AI itineraries send your chosen options (no personal data) to NVIDIA's model service.",
+    ),
+    t("公開內容", "Public content") to t(
+        "串文、回覆、使用者名稱與顯示名稱是公開的；分享旅程卡片後，持有連結的人都能看到該段打卡地點。",
+        "Threads, replies, usernames and display names are public. Once you share a trip card, anyone with the link can see those check-ins.",
+    ),
+    t("刪除帳號", "Deleting your account") to t(
+        "在「我的 → 設定 → 刪除帳號」輸入密碼即可永久刪除帳號，以及你的串文、回覆、按讚、追蹤、打卡、收藏、行程、回報與刊登。刪除後無法復原。",
+        "Go to Me → Settings → Delete account and enter your password to permanently delete your account and your threads, replies, likes, follows, check-ins, saved places, itineraries, reports and listings. This can't be undone.",
+    ),
+    t("聯絡我們", "Contact") to t("對隱私有任何問題，請透過 App 內的串文或網站聯絡營運團隊。", "For privacy questions, contact the team through the website."),
+)
+
+@Composable
+private fun termsSections(): List<Pair<String, String>> = listOf(
+    t("服務內容", "The service") to t(
+        "遊台北提供台北市的店家景點資料、即時交通與天氣、生活設施查詢、社群串文與免費刊登。資料來自開放資料與使用者回報，可能有延遲或錯誤，請以現場與官方公告為準。",
+        "YoTaipei offers Taipei places, live transit and weather, facility search, community threads and free listings. Data comes from open data and user reports and may be delayed or wrong — always check on site and with official notices.",
+    ),
+    t("帳號", "Your account") to t(
+        "請使用你本人可收信的 Email 註冊並妥善保管密碼。一個人請勿建立多個帳號來灌票或洗版。",
+        "Register with an email you own and keep your password safe. Don't create multiple accounts to spam or game reports.",
+    ),
+    t("發文規範", "Posting rules") to t(
+        "禁止違法、騷擾、仇恨、色情、詐騙、賭博與未經同意公開他人個資的內容。違規內容可能被隱藏，嚴重者停權。",
+        "No illegal, harassing, hateful, sexual, scam or gambling content, and no sharing other people's personal data. Violating content may be hidden and accounts suspended.",
+    ),
+    t("店家回報與免費刊登", "Reports and free listings") to t(
+        "回報營業、排隊或付款方式時請依實際狀況。免費刊登需經審核，刊登者須對內容真實性負責，平台可拒絕或下架。",
+        "Report opening, queues and payment truthfully. Free listings are reviewed; advertisers are responsible for their content and we may reject or remove it.",
+    ),
+    t("緊急狀況", "Emergencies") to t(
+        "求助功能提供電話與資訊，無法取代 110、119 等緊急服務。遇到緊急狀況請直接撥打。",
+        "The help features provide numbers and information and do not replace emergency services. Call 110 or 119 directly in an emergency.",
+    ),
+    t("責任限制", "Liability") to t(
+        "依現況提供服務，對因資料錯誤、服務中斷或第三方內容造成的損失，在法律允許範圍內不負賠償責任。",
+        "The service is provided as is. To the extent permitted by law we are not liable for losses from data errors, outages or third-party content.",
+    ),
+    t("條款更新", "Changes") to t("條款更新時會在此頁公告，繼續使用即表示同意更新後的條款。", "We'll post changes on this page; continuing to use the service means you accept them."),
+)

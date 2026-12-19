@@ -1,8 +1,14 @@
 // AI 智慧行程：產生、儲存、編輯、刪除
-import { requireUser, peekUserId } from '../auth.js';
-import { generatePlan, COMPANIONS, INTERESTS } from '../ai.js';
-import { mapItinerary } from '../mappers.js';
-import { bad, forbidden, int, notFound, now, oneOf, readJson, str, tooMany, uid } from '../util.js';
+import { requireAccount, currentAccount } from './auth.js';
+import { generatePlan, COMPANIONS, INTERESTS } from './ai.js';
+import { bad, forbidden, int, notFound, now, oneOf, readJson, str, tooMany, uid } from './util.js';
+
+function mapItinerary(r) {
+  let plan = {}; let params = {};
+  try { plan = JSON.parse(r.items_json); } catch { /* ignore */ }
+  try { params = JSON.parse(r.params_json); } catch { /* ignore */ }
+  return { id: r.id, title: r.title, days: plan.days?.length || 0, companion: params.companion || 'solo', interests: params.interests || [], plan, source: r.source, createdAt: r.created_at, updatedAt: r.updated_at };
+}
 
 // isolate 內的簡易流量限制（每個 IP / 使用者 10 分鐘 20 次）
 const hits = new Map();
@@ -21,14 +27,16 @@ function parseInterests(v) {
 }
 
 export async function generate({ db, env, request }) {
+  const acc = await requireAccount(request, db, env);
   const body = await readJson(request);
   const days = int(body, 'days', { min: 1, max: 5, def: 1, label: '旅遊天數' });
   const companion = oneOf(String(body.companion || 'solo'), COMPANIONS, '同行夥伴');
   const interests = parseInterests(body.interests);
-  rateLimit(peekUserId(request) || request.headers.get('cf-connecting-ip') || 'anon');
+  rateLimit(acc.id);
 
-  const spots = await db.all('SELECT id, district_id, category, name_zh, name_en, desc_zh, desc_en, tags, indoor, rating FROM spots');
-  if (!spots.length) throw bad('資料庫尚未匯入景點資料（請執行 seed.sql）');
+  const spots = (await db.all("SELECT id, district_id, grp, category, name, name_en, desc_zh, desc_en, tags FROM places WHERE source = 'curated' AND grp IN ('sight','food','stay') AND district_id IS NOT NULL AND category <> 'stall'"))
+    .map((p) => ({ id: p.id, district_id: p.district_id, category: p.grp === 'stay' ? 'stay' : p.grp === 'food' ? 'food' : 'attraction', name_zh: p.name, name_en: p.name_en || p.name, desc_zh: p.desc_zh, desc_en: p.desc_en, tags: (p.tags || '').replace(/^,|,$/g, ''), indoor: (p.tags || '').includes(',indoor,') ? 1 : 0, rating: 0 }));
+  if (!spots.length) throw bad('目前沒有可排入的景點');
   // 依目前氣象快取判斷是否要啟動雨天備案
   let rainy = interests.includes('rainy');
   let avgPop = null;
@@ -79,22 +87,22 @@ function sanitizePlan(plan, days) {
   return out;
 }
 
-export async function listItineraries({ db, request }) {
-  const u = await requireUser(request, db);
-  const rows = await db.all('SELECT * FROM itineraries WHERE user_id = ? ORDER BY updated_at DESC LIMIT 50', [u.id]);
+export async function listItineraries({ db, env, request }) {
+  const u = await requireAccount(request, db, env);
+  const rows = await db.all('SELECT * FROM itineraries WHERE account_id = ? ORDER BY updated_at DESC LIMIT 50', [u.id]);
   return { items: rows.map(mapItinerary) };
 }
 
-export async function getItinerary({ db, request, params }) {
-  const u = await requireUser(request, db);
+export async function getItinerary({ db, env, request, params }) {
+  const u = await requireAccount(request, db, env);
   const r = await db.first('SELECT * FROM itineraries WHERE id = ?', [params.id]);
   if (!r) throw notFound('找不到這個行程');
-  if (r.user_id !== u.id) throw forbidden();
+  if (r.account_id !== u.id) throw forbidden();
   return mapItinerary(r);
 }
 
-export async function saveItinerary({ db, request }) {
-  const u = await requireUser(request, db);
+export async function saveItinerary({ db, env, request }) {
+  const u = await requireAccount(request, db, env);
   const body = await readJson(request);
   const title = str(body, 'title', { required: true, min: 1, max: 40, label: '行程名稱' });
   const plan = sanitizePlan(body.plan);
@@ -103,42 +111,41 @@ export async function saveItinerary({ db, request }) {
   const interests = parseInterests(body.interests);
   const json = JSON.stringify(plan);
   if (json.length > MAX_PLAN_BYTES) throw bad('行程內容太大');
-  const count = await db.first('SELECT COUNT(*) AS n FROM itineraries WHERE user_id = ?', [u.id]);
+  const count = await db.first('SELECT COUNT(*) AS n FROM itineraries WHERE account_id = ?', [u.id]);
   if ((count?.n ?? 0) >= 50) throw bad('最多只能儲存 50 個行程，請先刪除舊的');
   const t = now();
   const id = uid('it');
-  await db.execute('INSERT INTO itineraries (id, user_id, title, days, companion, interests, plan_json, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [id, u.id, title, days, companion, interests.join(','), json, plan.source, t, t]);
-  return mapItinerary({ id, user_id: u.id, title, days, companion, interests: interests.join(','), plan_json: json, source: plan.source, created_at: t, updated_at: t });
+  const paramsJson = JSON.stringify({ companion, interests, days });
+  await db.execute('INSERT INTO itineraries (id, account_id, title, params_json, items_json, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [id, u.id, title, paramsJson, json, plan.source, t, t]);
+  return mapItinerary({ id, account_id: u.id, title, params_json: paramsJson, items_json: json, source: plan.source, created_at: t, updated_at: t });
 }
 
-export async function updateItinerary({ db, request, params }) {
-  const u = await requireUser(request, db);
+export async function updateItinerary({ db, env, request, params }) {
+  const u = await requireAccount(request, db, env);
   const r = await db.first('SELECT * FROM itineraries WHERE id = ?', [params.id]);
   if (!r) throw notFound('找不到這個行程');
-  if (r.user_id !== u.id) throw forbidden();
+  if (r.account_id !== u.id) throw forbidden();
   const body = await readJson(request);
   const title = str(body, 'title', { min: 1, max: 40, label: '行程名稱' }) || r.title;
-  let json = r.plan_json;
-  let days = r.days;
+  let json = r.items_json;
   let source = r.source;
   if (body.plan) {
     const plan = sanitizePlan(body.plan);
     json = JSON.stringify(plan);
     if (json.length > MAX_PLAN_BYTES) throw bad('行程內容太大');
-    days = plan.days.length;
     source = plan.source;
   }
   const t = now();
-  await db.execute('UPDATE itineraries SET title = ?, plan_json = ?, days = ?, source = ?, updated_at = ? WHERE id = ?', [title, json, days, source, t, r.id]);
-  return mapItinerary({ ...r, title, plan_json: json, days, source, updated_at: t });
+  await db.execute('UPDATE itineraries SET title = ?, items_json = ?, source = ?, updated_at = ? WHERE id = ?', [title, json, source, t, r.id]);
+  return mapItinerary({ ...r, title, items_json: json, source, updated_at: t });
 }
 
-export async function deleteItinerary({ db, request, params }) {
-  const u = await requireUser(request, db);
-  const r = await db.first('SELECT user_id FROM itineraries WHERE id = ?', [params.id]);
+export async function deleteItinerary({ db, env, request, params }) {
+  const u = await requireAccount(request, db, env);
+  const r = await db.first('SELECT account_id FROM itineraries WHERE id = ?', [params.id]);
   if (!r) throw notFound('找不到這個行程');
-  if (r.user_id !== u.id) throw forbidden();
+  if (r.account_id !== u.id) throw forbidden();
   await db.execute('DELETE FROM itineraries WHERE id = ?', [params.id]);
   return { ok: true };
 }

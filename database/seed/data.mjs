@@ -1,6 +1,6 @@
 // 遊台北 YoTaipei 種子資料（中英雙語）
 // 修改後執行：node database/seed/build.mjs 重新產生 database/seed.sql
-// 營業時間僅供參考，實際以各單位官方公告為準。
+// 編輯整理的景點（營業時間僅供參考，以各單位官方公告為準）。
 
 export const districts = [
   ['zhongzheng', '中正區', 'Zhongzheng Dist.', 1, 25.0324, 121.5199],
@@ -327,36 +327,4 @@ export const spots = [
     dzh: '捷運站旁就能上山的親民步道，山頂可遠眺台北 101。', den: 'An easy trail right by the MRT with a summit view of Taipei 101.',
     azh: '台北市文山區景興路（試院路口）', aen: 'Jingxing Rd., Wenshan Dist.', hzh: '全天', hen: 'Open 24h',
     tzh: '捷運景美站 2 號出口步行 10 分鐘', ten: '10-min walk from MRT Jingmei Stn, Exit 2', tags: 'trail,view,family', indoor: 0, lat: 24.9900, lng: 121.5470, icon: 'mountain', r: 4.4, p: 0 }),
-];
-
-// 示範合作店家（虛構店名，正式上線請替換為真實合作商家）
-export const coupons = [
-  ['cp-bao-tea', '包仔茶屋（示範店家）', 'Bao Tea House (demo)', 'wenshan', 'ws-maokong-tea', '貓空鐵觀音買一送一', 'Buy 1 Get 1 Tieguanyin', '出示條碼即可兌換熱茶一壺買一送一。', 'Show the barcode for a buy-one-get-one pot of tea.', 'BOGO', '2027-06-30', 200],
-  ['cp-pixel-noodle', '像素牛肉麵（示範店家）', 'Pixel Beef Noodles (demo)', 'daan', 'da-yongkang', '牛肉麵加麵加湯免費', 'Free noodle & soup refill', '內用牛肉麵可免費加麵一次。', 'One free noodle refill for dine-in beef noodles.', 'FREE+', '2027-03-31', 150],
-  ['cp-101-cafe', '雲端咖啡 101（示範店家）', 'Cloud Café 101 (demo)', 'xinyi', 'xy-taipei101', '拿鐵折 30 元', 'NT$30 off any latte', '任一杯拿鐵現折 30 元。', 'Get NT$30 off any latte.', '-NT$30', '2027-02-28', 300],
-  ['cp-ximen-ice', '西門冰菓室（示範店家）', 'Ximen Ice Parlor (demo)', 'wanhua', 'wh-ximending', '芒果冰 9 折', '10% off mango shaved ice', '芒果冰任一品項 9 折。', '10% off any mango shaved ice.', '-10%', '2027-09-30', 250],
-  ['cp-beitou-bath', '湯之屋（示範店家）', 'Yu-no-ya Bathhouse (demo)', 'beitou', 'bt-hotspring-museum', '個人湯屋 85 折', '15% off private bath', '平日個人湯屋 60 分鐘 85 折。', '15% off a 60-min private bath on weekdays.', '-15%', '2027-05-31', 80],
-  ['cp-raohe-pepper', '饒河夜貓小吃（示範店家）', 'Raohe Night Owl Snacks (demo)', 'songshan', 'ss-raohe', '滿 100 送珍奶', 'Free bubble tea over NT$100', '消費滿 100 元送小杯珍珠奶茶。', 'Free small bubble tea when you spend NT$100.', 'GIFT', '2027-04-30', 120],
-  ['cp-shilin-chicken', '士林炸雞站（示範店家）', 'Shilin Fried Chicken (demo)', 'shilin', 'sl-night-market', '雞排加大不加價', 'Free size-up chicken cutlet', '雞排免費升級加大。', 'Free size upgrade on fried chicken cutlets.', 'UP!', '2027-03-31', 180],
-  ['cp-dadaocheng-tea', '稻埕茶行（示範店家）', 'Dadaocheng Tea Shop (demo)', 'datong', 'dt-dihua', '茶葉禮盒 88 折', '12% off tea gift boxes', '任選茶葉禮盒 88 折。', '12% off any tea gift box.', '-12%', '2027-12-31', 100],
-];
-
-export const events = [
-  ['ev-nye-2026', 'xinyi', '2027 臺北最High新年城', 'Taipei New Year\'s Eve Party 2027', '市府廣場跨年晚會與 101 煙火，建議提早卡位並搭捷運。', 'Countdown concert at City Hall Plaza with Taipei 101 fireworks. Arrive early and take the MRT.', '臺北市政府市民廣場', 'Taipei City Hall Plaza', '2026-12-31', '2027-01-01', 'view,family'],
-  ['ev-lantern-2027', 'zhongzheng', '臺北燈節', 'Taipei Lantern Festival', '元宵前後點亮西區街道的大型燈會（日期以官方公告為準）。', 'A citywide lantern show around the Lantern Festival (dates per official announcement).', '台北市西區（北門一帶）', 'West District (around North Gate)', '2027-02-14', '2027-02-28', 'family,romantic'],
-  ['ev-book-2027', 'xinyi', '台北國際書展', 'Taipei International Book Exhibition', '亞洲重要書展，雨天也能逛一整天（日期以官方公告為準）。', 'One of Asia\'s major book fairs — a full indoor day (dates per official announcement).', '台北世貿一館', 'Taipei World Trade Center Hall 1', '2027-02-02', '2027-02-07', 'indoor,art'],
-  ['ev-calla-2027', 'beitou', '竹子湖海芋季', 'Zhuzihu Calla Lily Festival', '春天的竹子湖開滿白色海芋，可採花拍照（日期以官方公告為準）。', 'Fields of white calla lilies bloom in spring — pick and photograph (dates per official announcement).', '竹子湖', 'Zhuzihu', '2027-03-20', '2027-04-30', 'trail,romantic'],
-  ['ev-fireworks-2027', 'datong', '大稻埕夏日節', 'Dadaocheng Summer Festival', '河岸煙火與市集，七夕前後最熱鬧（日期以官方公告為準）。', 'Riverside fireworks and markets around Qixi (dates per official announcement).', '大稻埕碼頭', 'Dadaocheng Wharf', '2027-07-31', '2027-08-15', 'view,romantic'],
-  ['ev-zoo-night', 'wenshan', '動物園夜間開放', 'Taipei Zoo Night Opening', '夏季限定的夜訪動物園活動（日期以官方公告為準）。', 'Summer-only night visits at Taipei Zoo (dates per official announcement).', '臺北市立動物園', 'Taipei Zoo', '2027-07-01', '2027-08-31', 'family'],
-];
-
-export const ads = [
-  ['ad-demo-1', '包仔像素咖啡（示範）', 'daan', 'food', '像素拉花咖啡，打卡送餅乾', '每杯拿鐵都有 8-bit 拉花，出示動態牆打卡貼文再送手工餅乾。', '平日 10:00 前來店 9 折', 'demo@yotaipei.app'],
-  ['ad-demo-2', '台北夜貓自行車導覽（示範）', 'datong', 'experience', '夜騎大稻埕・河岸夕陽團', '專業導遊帶你騎 YouBike 繞大稻埕老街、碼頭看夕陽，全程約 2 小時。', '兩人同行第二位半價', 'demo@yotaipei.app'],
-];
-
-export const posts = [
-  ['post-welcome', 'yotaipei-official', '包仔官方', '歡迎來到台北玩家動態牆！', '分享你的踩點、美食心得、避雷提醒、即時路況與天氣回報，一起把台北玩透透！', 'xinyi', 'checkin', 'bao_happy', null, 'xy-taipei101'],
-  ['post-rain', 'yotaipei-official', '包仔官方', '午後雷陣雨小提醒', '下午容易下雷陣雨，記得帶傘；AI 排程可以勾「雨天備案」自動排室內行程喔！', 'zhongzheng', 'weather', 'bao_rain', null, null],
-  ['post-raohe', 'yotaipei-official', '包仔官方', '饒河夜市胡椒餅必吃', '剛出爐超燙！建議先拍照等一分鐘再咬，肉汁才不會噴到。', 'songshan', 'food', 'pepper_bun', null, 'ss-pepper-bun'],
 ];

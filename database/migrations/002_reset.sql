@@ -1,0 +1,18 @@
+-- v1 → v2：移除 v1 的匿名裝置帳號與示範內容資料表（v2 改為會員制與新的資料結構）
+DROP TABLE IF EXISTS ad_events;
+DROP TABLE IF EXISTS coupon_redemptions;
+DROP TABLE IF EXISTS coupons;
+DROP TABLE IF EXISTS user_badges;
+DROP TABLE IF EXISTS badges;
+DROP TABLE IF EXISTS events;
+DROP TABLE IF EXISTS post_comments;
+DROP TABLE IF EXISTS post_likes;
+DROP TABLE IF EXISTS posts;
+DROP TABLE IF EXISTS checkins;
+DROP TABLE IF EXISTS favorites;
+DROP TABLE IF EXISTS itineraries;
+DROP TABLE IF EXISTS uploads;
+DROP TABLE IF EXISTS ads;
+DROP TABLE IF EXISTS rate_limits;
+DROP TABLE IF EXISTS spots;
+DROP TABLE IF EXISTS users;

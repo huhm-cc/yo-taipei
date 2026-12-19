@@ -1,27 +1,42 @@
 package cc.huhm.yotaipei
 
+import android.Manifest
 import android.annotation.SuppressLint
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.location.Location
+import android.location.LocationManager
 import android.net.Uri
+import android.os.Build
+import android.os.Looper
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.speech.tts.TextToSpeech
 import android.util.Base64
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import java.io.ByteArrayOutputStream
+import java.util.Locale
 
 /** 由 MainActivity 設定的 Application Context */
 @SuppressLint("StaticFieldLeak")
 object AndroidApp {
     lateinit var context: Context
 }
-
-actual fun platformName(): String = "Android ${android.os.Build.VERSION.RELEASE}"
 
 actual fun platformIsWeb(): Boolean = false
 
@@ -31,10 +46,84 @@ actual fun nowMillis(): Long = System.currentTimeMillis()
 
 actual fun appVersionName(): String = BuildConfig.APP_VERSION
 
+actual fun startupParam(name: String): String? = null
+
 actual fun openExternalUrl(url: String) {
     runCatching {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val action = if (url.startsWith("tel:")) Intent.ACTION_DIAL else Intent.ACTION_VIEW
+        val intent = Intent(action, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         AndroidApp.context.startActivity(intent)
+    }
+}
+
+actual fun shareText(text: String) {
+    runCatching {
+        val send = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+        AndroidApp.context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+}
+
+// ---------------- 語音導覽 ----------------
+private object Speech {
+    private var tts: TextToSpeech? = null
+    private var ready = false
+    private var pending: Pair<String, String>? = null
+
+    fun speak(text: String, lang: String) {
+        val engine = tts
+        if (engine == null) {
+            pending = text to lang
+            tts = TextToSpeech(AndroidApp.context) { status ->
+                ready = status == TextToSpeech.SUCCESS
+                pending?.let { (t, l) -> if (ready) say(t, l) }
+                pending = null
+            }
+            return
+        }
+        if (ready) say(text, lang) else pending = text to lang
+    }
+
+    private fun say(text: String, lang: String) {
+        val engine = tts ?: return
+        engine.language = if (lang.startsWith("zh")) Locale.TAIWAN else Locale.US
+        // TTS 單次長度有限，切段朗讀
+        val chunks = text.chunked(TextToSpeech.getMaxSpeechInputLength().coerceAtMost(3000))
+        chunks.forEachIndexed { i, c -> engine.speak(c, if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD, null, "yt-$i") }
+    }
+
+    fun stop() { tts?.stop() }
+}
+
+actual fun speak(text: String, lang: String) = Speech.speak(text, lang)
+
+actual fun stopSpeaking() = Speech.stop()
+
+// ---------------- 下車提醒 ----------------
+@Suppress("DEPRECATION")
+actual fun alertUser(title: String, body: String) {
+    val ctx = AndroidApp.context
+    runCatching {
+        val vibrator = ctx.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        if (Build.VERSION.SDK_INT >= 26) vibrator?.vibrate(VibrationEffect.createWaveform(longArrayOf(0, 400, 200, 400, 200, 600), -1))
+        else vibrator?.vibrate(1200)
+    }
+    runCatching {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+        if (Build.VERSION.SDK_INT >= 26) {
+            val nm = ctx.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            nm.createNotificationChannel(NotificationChannel("alarm", "下車提醒", NotificationManager.IMPORTANCE_HIGH))
+        }
+        val n = NotificationCompat.Builder(ctx, "alarm")
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setAutoCancel(true)
+            .build()
+        NotificationManagerCompat.from(ctx).notify(1001, n)
     }
 }
 
@@ -91,7 +180,63 @@ private fun encodeImageAsDataUrl(context: Context, uri: Uri): String? {
     return "data:image/jpeg;base64," + Base64.encodeToString(out, Base64.NO_WRAP)
 }
 
+// ---------------- 定位 ----------------
+private fun hasLocationPermission(ctx: Context): Boolean =
+    ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(ctx, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+@SuppressLint("MissingPermission")
+private fun fetchLocation(ctx: Context, done: (Pair<Double, Double>?) -> Unit) {
+    val lm = ctx.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+    if (lm == null || !hasLocationPermission(ctx)) { done(null); return }
+    try {
+        val providers = lm.getProviders(true)
+        val last: Location? = providers.mapNotNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull() }.maxByOrNull { it.time }
+        if (last != null && System.currentTimeMillis() - last.time < 5 * 60_000) {
+            done(last.latitude to last.longitude); return
+        }
+        val provider = when {
+            providers.contains(LocationManager.NETWORK_PROVIDER) -> LocationManager.NETWORK_PROVIDER
+            providers.contains(LocationManager.GPS_PROVIDER) -> LocationManager.GPS_PROVIDER
+            else -> null
+        }
+        if (provider == null) { done(last?.let { it.latitude to it.longitude }); return }
+        if (Build.VERSION.SDK_INT >= 30) {
+            lm.getCurrentLocation(provider, null, ContextCompat.getMainExecutor(ctx)) { loc ->
+                val l = loc ?: last
+                done(l?.let { it.latitude to it.longitude })
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            lm.requestSingleUpdate(provider, { loc -> done(loc.latitude to loc.longitude) }, Looper.getMainLooper())
+        }
+    } catch (e: Throwable) {
+        done(null)
+    }
+}
+
+@Composable
+actual fun rememberLocationRequester(onResult: (Pair<Double, Double>?) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val callback = rememberUpdatedState(onResult)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { grants ->
+        if (grants.values.any { it }) fetchLocation(context) { callback.value(it) } else callback.value(null)
+    }
+    return remember {
+        {
+            if (hasLocationPermission(context)) fetchLocation(context) { callback.value(it) }
+            else launcher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+    }
+}
+
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
     BackHandler(enabled = enabled, onBack = onBack)
 }
+
+@Composable
+actual fun appFontFamily(): FontFamily = FontFamily.Default
+
+@Composable
+actual fun koreanFontFamily(): FontFamily = FontFamily.Default

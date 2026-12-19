@@ -1,4 +1,4 @@
-// 中央氣象署天氣現象代碼（Wx / WeatherCode）中英對照與像素動畫分類
+// 中央氣象署天氣現象代碼（Wx / WeatherCode）中英對照與天氣分類
 export const WEATHER_CODES = {
   '01': ['晴', 'Sunny', 'sunny'],
   '02': ['晴時多雲', 'Sunny with Some Clouds', 'partly'],

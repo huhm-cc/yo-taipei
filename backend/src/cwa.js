@@ -284,28 +284,3 @@ export async function syncWeather(env, { fetchImpl = fetch, db = createDb(env) }
   await db.batch(stmts);
   return { ok: status !== 'error', status, forecastDistricts: forecastCount, observedDistricts: obsCount, messages, tookMs: now() - started };
 }
-
-/** 尚未設定 CWA 金鑰或尚未同步時，給前端的示範資料（source = demo） */
-export function demoWeather(t = now()) {
-  const hour = new Date(t + 8 * 3600_000).getUTCHours();
-  const codes = ['01', '02', '04', '08', '22', '27', '03', '07'];
-  return DISTRICT_IDS.map((id, i) => {
-    const seed = (i * 37 + Math.floor(t / 3600_000)) % codes.length;
-    const code = codes[seed];
-    const d = describeWeather(code);
-    const base = 18 + ((i * 7) % 6) + Math.round(4 * Math.sin(((hour - 8) / 24) * Math.PI * 2));
-    const pop = d.category === 'rain' || d.category === 'thunder' ? 60 + (i % 4) * 10 : (i * 13) % 40;
-    const forecast = Array.from({ length: 8 }, (_, k) => {
-      const c = codes[(seed + k) % codes.length];
-      const dd = describeWeather(c);
-      const st = Math.floor(t / (3 * 3600_000)) * 3 * 3600_000 + k * 3 * 3600_000;
-      return { start: new Date(st).toISOString(), end: new Date(st + 3 * 3600_000).toISOString(), temperature: base + ((k % 3) - 1), pop: dd.category === 'rain' || dd.category === 'thunder' ? 70 : 10 + k * 5, weatherCode: dd.code, weatherDesc: dd.zh, weatherDescEn: dd.en, category: dd.category };
-    });
-    return {
-      district_id: id, location_name: DISTRICT_ZH[id], temperature: base, apparent_temperature: base + 1, pop, humidity: 70 + (i % 5) * 4,
-      comfort_index: 22, comfort_desc: '舒適', weather_code: code, weather_desc: d.zh, wind_speed: 2 + (i % 3),
-      forecast_start: null, forecast_end: null, obs_temperature: null, obs_humidity: null, obs_rain_mm: null, obs_station: null, obs_time: null,
-      forecast_json: JSON.stringify(forecast), source: 'demo', updated_at: t,
-    };
-  });
-}

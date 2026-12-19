@@ -1,44 +1,236 @@
-// 匿名裝置身分：用戶端產生 X-User-Id + X-User-Key，伺服器第一次看到時註冊（只存 key 的雜湊）
-import { sha256Hex, unauthorized, forbidden, now } from './util.js';
+// 會員：email + 使用者名稱 + 密碼（PBKDF2-SHA256，鹽值每人不同），登入後發 session token（只存雜湊）
+import { HttpError, bad, unauthorized, forbidden, now, sha256Hex, tooMany, uid, readJson } from './util.js';
 
-const ID_RE = /^[a-z0-9][a-z0-9-]{7,63}$/;
+const ITERATIONS = 60_000;
+const SESSION_DAYS = 90;
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
+const USERNAME_RE = /^[a-zA-Z0-9_.]{3,24}$/;
+const RESERVED = new Set(['admin', 'administrator', 'yotaipei', 'support', 'official', 'root', 'system', 'help', 'api']);
 
-export function readIdentity(request) {
-  const id = (request.headers.get('x-user-id') || '').trim().toLowerCase();
-  const key = (request.headers.get('x-user-key') || '').trim();
-  if (!ID_RE.test(id) || key.length < 16 || key.length > 128) return null;
-  return { id, key };
+const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const randomB64 = (n) => b64(crypto.getRandomValues(new Uint8Array(n)));
+const randomToken = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
+
+async function pbkdf2(password, saltB64, iterations) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const salt = Uint8Array.from(atob(saltB64), (c) => c.charCodeAt(0));
+  const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256);
+  return b64(bits);
 }
 
-/** 未驗證地讀取使用者 id（只用來標示「我按過讚 / 我的貼文」等顯示用途） */
-export function peekUserId(request) {
-  return readIdentity(request)?.id || null;
+function timingSafeEqual(a, b) {
+  if (a.length !== b.length) return false;
+  let r = 0;
+  for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return r === 0;
 }
 
-/** 需要寫入權限的請求：驗證或自動註冊匿名使用者 */
-export async function requireUser(request, db) {
-  const ident = readIdentity(request);
-  if (!ident) throw unauthorized('缺少裝置身分（X-User-Id / X-User-Key）');
-  const hash = await sha256Hex(`yotaipei:${ident.key}`);
-  const row = await db.first('SELECT id, key_hash, nickname FROM users WHERE id = ?', [ident.id]);
+function adminEmails(env) {
+  return String(env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+}
+
+export function publicAccount(row, env) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    username: row.username,
+    displayName: row.display_name,
+    bio: row.bio || '',
+    email: row.email,
+    lang: row.lang || 'zh',
+    isAdmin: !!row.is_admin || adminEmails(env || {}).includes(String(row.email).toLowerCase()),
+    createdAt: row.created_at,
+  };
+}
+
+async function throttle(db, key, limit, windowMs) {
   const t = now();
-  if (!row) {
-    const nickname = `旅人${ident.id.replace(/[^a-z0-9]/g, '').slice(-4).toUpperCase()}`;
-    await db.execute('INSERT OR IGNORE INTO users (id, key_hash, nickname, created_at, last_seen) VALUES (?, ?, ?, ?, ?)', [ident.id, hash, nickname, t, t]);
-    const again = await db.first('SELECT id, key_hash, nickname FROM users WHERE id = ?', [ident.id]);
-    if (!again || again.key_hash !== hash) throw unauthorized('裝置身分驗證失敗');
-    return { id: again.id, nickname: again.nickname };
-  }
-  if (row.key_hash !== hash) throw unauthorized('裝置身分驗證失敗');
-  // 每小時最多更新一次 last_seen，減少寫入
-  db.execute('UPDATE users SET last_seen = ? WHERE id = ? AND last_seen < ?', [t, ident.id, t - 3600_000]).catch(() => {});
-  return { id: row.id, nickname: row.nickname };
+  const row = await db.first('SELECT COUNT(*) AS n FROM auth_attempts WHERE key = ? AND created_at > ?', [key, t - windowMs]);
+  if ((row?.n || 0) >= limit) throw tooMany('嘗試次數太多，請稍後再試');
+  await db.execute('INSERT INTO auth_attempts (key, created_at) VALUES (?, ?)', [key, t]);
+  if (Math.random() < 0.05) db.execute('DELETE FROM auth_attempts WHERE created_at < ?', [t - 86_400_000]).catch(() => {});
 }
 
-export function requireAdmin(request, env) {
-  const expected = env.ADMIN_TOKEN;
-  if (!expected) throw forbidden('伺服器未設定 ADMIN_TOKEN');
+function clientIp(request) {
+  return request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'local';
+}
+
+async function createSession(db, accountId, request) {
+  const token = randomToken();
+  const t = now();
+  await db.execute('INSERT INTO sessions (token_hash, account_id, created_at, expires_at, client) VALUES (?, ?, ?, ?, ?)', [
+    await sha256Hex(token), accountId, t, t + SESSION_DAYS * 86_400_000, (request.headers.get('user-agent') || '').slice(0, 120),
+  ]);
+  return token;
+}
+
+function validatePassword(pw) {
+  if (typeof pw !== 'string' || pw.length < 8) throw bad('密碼至少 8 個字元', 'weak_password');
+  if (pw.length > 128) throw bad('密碼太長', 'weak_password');
+}
+
+export async function register({ request, db, env }) {
+  const body = await readJson(request, 10_000);
+  const email = String(body.email || '').trim().toLowerCase();
+  const username = String(body.username || '').trim();
+  const password = body.password;
+  if (!EMAIL_RE.test(email)) throw bad('Email 格式不正確', 'invalid_email');
+  if (!USERNAME_RE.test(username)) throw bad('使用者名稱需為 3–24 個英文字母、數字、底線或句點', 'invalid_username');
+  if (RESERVED.has(username.toLowerCase())) throw bad('這個使用者名稱無法使用', 'username_taken');
+  validatePassword(password);
+  await throttle(db, `reg:${clientIp(request)}`, 10, 3600_000);
+  const exists = await db.first('SELECT email, username FROM accounts WHERE email = ? OR username = ?', [email, username]);
+  if (exists) {
+    if (exists.email.toLowerCase() === email) throw new HttpError(409, '這個 Email 已經註冊過，請直接登入', 'email_taken');
+    throw new HttpError(409, '這個使用者名稱已被使用', 'username_taken');
+  }
+  const salt = randomB64(16);
+  const hash = await pbkdf2(password, salt, ITERATIONS);
+  const id = uid('u');
+  const t = now();
+  const lang = body.lang === 'en' ? 'en' : 'zh';
+  await db.execute(
+    'INSERT INTO accounts (id, email, username, display_name, bio, pass_hash, pass_salt, pass_iter, lang, is_admin, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)',
+    [id, email, username, username, '', hash, salt, ITERATIONS, lang, t, t],
+  );
+  const token = await createSession(db, id, request);
+  const row = await db.first('SELECT * FROM accounts WHERE id = ?', [id]);
+  return { token, account: publicAccount(row, env) };
+}
+
+export async function login({ request, db, env }) {
+  const body = await readJson(request, 10_000);
+  const ident = String(body.login || body.email || '').trim();
+  const password = String(body.password || '');
+  if (!ident || !password) throw bad('請輸入帳號與密碼');
+  await throttle(db, `login:${clientIp(request)}`, 30, 900_000);
+  await throttle(db, `login:${ident.toLowerCase()}`, 10, 900_000);
+  const row = await db.first('SELECT * FROM accounts WHERE email = ? OR username = ?', [ident.toLowerCase(), ident]);
+  if (!row) throw unauthorized('帳號或密碼不正確');
+  const hash = await pbkdf2(password, row.pass_salt, row.pass_iter);
+  if (!timingSafeEqual(hash, row.pass_hash)) throw unauthorized('帳號或密碼不正確');
+  const token = await createSession(db, row.id, request);
+  db.execute('UPDATE accounts SET last_seen = ? WHERE id = ?', [now(), row.id]).catch(() => {});
+  return { token, account: publicAccount(row, env) };
+}
+
+function bearer(request) {
   const auth = request.headers.get('authorization') || '';
-  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
-  if (!token || token !== expected) throw forbidden('管理員權杖不正確');
+  return auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+}
+
+/** 讀取登入者；未登入回傳 null */
+export async function currentAccount(request, db, env) {
+  const token = bearer(request);
+  if (!token || token.length !== 64) return null;
+  const row = await db.first(
+    'SELECT a.* FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.expires_at > ?',
+    [await sha256Hex(token), now()],
+  );
+  if (!row) return null;
+  const t = now();
+  if (t - row.last_seen > 3600_000) db.execute('UPDATE accounts SET last_seen = ? WHERE id = ?', [t, row.id]).catch(() => {});
+  return publicAccount(row, env);
+}
+
+export async function requireAccount(request, db, env) {
+  const acc = await currentAccount(request, db, env);
+  if (!acc) throw unauthorized('請先登入');
+  return acc;
+}
+
+/** 管理員：會員 is_admin、ADMIN_EMAILS，或 Authorization: Bearer ADMIN_TOKEN（給腳本用） */
+export async function requireAdmin(request, db, env) {
+  const token = bearer(request);
+  if (env.ADMIN_TOKEN && token && token === env.ADMIN_TOKEN) return { id: 'admin-token', username: 'admin', isAdmin: true };
+  const acc = await currentAccount(request, db, env);
+  if (!acc?.isAdmin) throw forbidden('需要管理員權限');
+  return acc;
+}
+
+export async function logout({ request, db }) {
+  const token = bearer(request);
+  if (token) await db.execute('DELETE FROM sessions WHERE token_hash = ?', [await sha256Hex(token)]);
+  return { ok: true };
+}
+
+export async function me({ request, db, env }) {
+  const acc = await requireAccount(request, db, env);
+  const stats = await db.first(
+    `SELECT (SELECT COUNT(*) FROM threads WHERE account_id = ? AND parent_id IS NULL AND repost_of IS NULL) AS posts,
+            (SELECT COUNT(*) FROM follows WHERE followee_id = ?) AS followers,
+            (SELECT COUNT(*) FROM follows WHERE follower_id = ?) AS following,
+            (SELECT COUNT(*) FROM checkins WHERE account_id = ?) AS checkins,
+            (SELECT COUNT(*) FROM favorites WHERE account_id = ?) AS favorites`,
+    [acc.id, acc.id, acc.id, acc.id, acc.id],
+  );
+  return { account: acc, stats };
+}
+
+export async function updateMe({ request, db, env }) {
+  const acc = await requireAccount(request, db, env);
+  const body = await readJson(request, 10_000);
+  const sets = [];
+  const args = [];
+  if (body.displayName !== undefined) {
+    const v = String(body.displayName).trim();
+    if (v.length < 1 || v.length > 30) throw bad('顯示名稱需為 1–30 個字');
+    sets.push('display_name = ?'); args.push(v);
+  }
+  if (body.bio !== undefined) {
+    const v = String(body.bio).trim();
+    if (v.length > 160) throw bad('自我介紹最多 160 個字');
+    sets.push('bio = ?'); args.push(v);
+  }
+  if (body.lang !== undefined) { sets.push('lang = ?'); args.push(body.lang === 'en' ? 'en' : 'zh'); }
+  if (sets.length) await db.execute(`UPDATE accounts SET ${sets.join(', ')} WHERE id = ?`, [...args, acc.id]);
+  return me({ request, db, env });
+}
+
+export async function changePassword({ request, db, env }) {
+  const acc = await requireAccount(request, db, env);
+  const body = await readJson(request, 10_000);
+  const row = await db.first('SELECT * FROM accounts WHERE id = ?', [acc.id]);
+  const old = await pbkdf2(String(body.oldPassword || ''), row.pass_salt, row.pass_iter);
+  if (!timingSafeEqual(old, row.pass_hash)) throw unauthorized('目前的密碼不正確');
+  validatePassword(body.newPassword);
+  const salt = randomB64(16);
+  const hash = await pbkdf2(body.newPassword, salt, ITERATIONS);
+  const keep = await sha256Hex(bearer(request));
+  await db.batch([
+    { sql: 'UPDATE accounts SET pass_hash = ?, pass_salt = ?, pass_iter = ? WHERE id = ?', args: [hash, salt, ITERATIONS, acc.id] },
+    { sql: 'DELETE FROM sessions WHERE account_id = ? AND token_hash <> ?', args: [acc.id, keep] },
+  ]);
+  return { ok: true };
+}
+
+/** 刪除帳號：需再次輸入密碼，刪除會員與其所有資料（外鍵 CASCADE） */
+export async function deleteAccount({ request, db, env }) {
+  const acc = await requireAccount(request, db, env);
+  const body = await readJson(request, 10_000);
+  const row = await db.first('SELECT * FROM accounts WHERE id = ?', [acc.id]);
+  const hash = await pbkdf2(String(body.password || ''), row.pass_salt, row.pass_iter);
+  if (!timingSafeEqual(hash, row.pass_hash)) throw unauthorized('密碼不正確');
+  const id = acc.id;
+  // Turso 的 PRAGMA foreign_keys 不一定開啟，逐表刪除確保乾淨
+  await db.batch([
+    { sql: 'DELETE FROM thread_likes WHERE account_id = ?', args: [id] },
+    { sql: 'UPDATE threads SET like_count = (SELECT COUNT(*) FROM thread_likes WHERE thread_id = threads.id) WHERE id IN (SELECT thread_id FROM thread_likes WHERE account_id = ?)', args: [id] },
+    { sql: 'DELETE FROM threads WHERE repost_of IN (SELECT id FROM threads WHERE account_id = ?)', args: [id] },
+    { sql: 'DELETE FROM threads WHERE parent_id IN (SELECT id FROM threads WHERE account_id = ?)', args: [id] },
+    { sql: 'UPDATE threads SET quote_id = NULL WHERE quote_id IN (SELECT id FROM threads WHERE account_id = ?)', args: [id] },
+    { sql: 'DELETE FROM threads WHERE account_id = ?', args: [id] },
+    { sql: 'DELETE FROM follows WHERE follower_id = ? OR followee_id = ?', args: [id, id] },
+    { sql: 'DELETE FROM favorites WHERE account_id = ?', args: [id] },
+    { sql: 'DELETE FROM checkins WHERE account_id = ?', args: [id] },
+    { sql: 'DELETE FROM trips WHERE account_id = ?', args: [id] },
+    { sql: 'DELETE FROM place_reports WHERE account_id = ?', args: [id] },
+    { sql: 'DELETE FROM itineraries WHERE account_id = ?', args: [id] },
+    { sql: 'DELETE FROM ads WHERE account_id = ?', args: [id] },
+    { sql: 'DELETE FROM uploads WHERE account_id = ?', args: [id] },
+    { sql: "UPDATE places SET created_by = NULL WHERE created_by = ?", args: [id] },
+    { sql: 'DELETE FROM sessions WHERE account_id = ?', args: [id] },
+    { sql: 'DELETE FROM accounts WHERE id = ?', args: [id] },
+  ]);
+  return { ok: true };
 }

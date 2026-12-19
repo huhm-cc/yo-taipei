@@ -1,0 +1,1 @@
+Noto Sans TC / Noto Sans KR — SIL Open Font License 1.1 (https://github.com/notofonts/noto-cjk). Web 版建置時由 scripts/fetch-fonts.py 下載並子集化。
