@@ -1,0 +1,141 @@
+# 遊台北 YoTaipei — 後端測試、Compose Web（Wasm）建置，並部署到 Cloudflare Pages + Cron Worker
+name: Web & Cloudflare
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+    inputs:
+      seed:
+        description: '強制重新匯入 database/seed.sql（INSERT OR IGNORE，不會覆蓋既有資料）'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: web-deploy-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-test:
+    name: Backend tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - name: Bundle check (Pages Functions + Cron Worker)
+        run: |
+          npx wrangler pages functions build --outdir /tmp/pf
+          npx wrangler deploy --config cron-worker/wrangler.toml --dry-run --outdir /tmp/cron
+
+  web:
+    name: Build Compose Web (Wasm)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: wasmJsBrowserDistribution
+        run: |
+          chmod +x ./gradlew
+          ./gradlew :composeApp:wasmJsBrowserDistribution --stacktrace
+      - name: Locate output
+        run: |
+          OUT=composeApp/build/dist/wasmJs/productionExecutable
+          if [ ! -f "$OUT/index.html" ]; then
+            echo "找不到 $OUT，列出 build/dist："; find composeApp/build/dist -maxdepth 3 | head -50; exit 1
+          fi
+          ls -la "$OUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-dist
+          path: composeApp/build/dist/wasmJs/productionExecutable
+          if-no-files-found: error
+
+  deploy:
+    name: Deploy to Cloudflare
+    needs: [backend-test, web]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PAGES_PROJECT: ${{ vars.CF_PAGES_PROJECT || 'yotaipei' }}
+      TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+      TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+      CWA_API_KEY: ${{ secrets.CWA_API_KEY }}
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
+      TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
+      ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
+      WRANGLER_SEND_METRICS: 'false'
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: web-dist
+          path: backend/dist
+
+      - name: Skip notice
+        if: env.CLOUDFLARE_API_TOKEN == '' || env.CLOUDFLARE_ACCOUNT_ID == ''
+        run: echo "::notice::尚未設定 CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID，略過部署（建置與測試已完成）。"
+
+      - name: Turso schema & seed
+        if: env.TURSO_DATABASE_URL != ''
+        run: node scripts/migrate.mjs ${{ inputs.seed && '--seed' || '--seed-if-empty' }}
+
+      - name: Create Pages project (first run)
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        run: npx wrangler pages project create "$PAGES_PROJECT" --production-branch main || echo "專案已存在"
+
+      - name: Sync Pages secrets
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        run: |
+          for NAME in TURSO_DATABASE_URL TURSO_AUTH_TOKEN CWA_API_KEY NVIDIA_API_KEY TDX_CLIENT_ID TDX_CLIENT_SECRET ADMIN_TOKEN; do
+            VALUE="${!NAME}"
+            if [ -n "$VALUE" ]; then
+              printf '%s' "$VALUE" | npx wrangler pages secret put "$NAME" --project-name "$PAGES_PROJECT" > /dev/null && echo "✔ $NAME"
+            fi
+          done
+
+      - name: Deploy Pages (web + /api functions)
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        run: npx wrangler pages deploy dist --project-name "$PAGES_PROJECT" --branch main --commit-dirty=true
+
+      - name: Deploy 10-minute CWA cron worker
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        run: |
+          npx wrangler deploy --config cron-worker/wrangler.toml
+          for NAME in TURSO_DATABASE_URL TURSO_AUTH_TOKEN CWA_API_KEY ADMIN_TOKEN; do
+            VALUE="${!NAME}"
+            if [ -n "$VALUE" ]; then
+              printf '%s' "$VALUE" | npx wrangler secret put "$NAME" --config cron-worker/wrangler.toml > /dev/null && echo "✔ cron $NAME"
+            fi
+          done

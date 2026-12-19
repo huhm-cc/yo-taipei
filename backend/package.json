@@ -1,0 +1,22 @@
+{
+  "name": "yotaipei-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "遊台北 YoTaipei — Cloudflare Pages Functions API + CWA 10 分鐘氣象 Cron Worker",
+  "scripts": {
+    "dev": "node scripts/ensure-dist.mjs && wrangler pages dev ./dist --port 8788",
+    "deploy": "wrangler pages deploy ./dist --project-name yotaipei --branch main",
+    "cron:dev": "wrangler dev --config cron-worker/wrangler.toml --test-scheduled --port 8787",
+    "cron:deploy": "wrangler deploy --config cron-worker/wrangler.toml",
+    "db:migrate": "node scripts/migrate.mjs",
+    "db:seed": "node scripts/migrate.mjs --seed",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.40.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

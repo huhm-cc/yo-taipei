@@ -1,0 +1,14 @@
+# 每 10 分鐘向中央氣象署抓取台北市 12 行政區天氣並寫入 Turso
+name = "yotaipei-weather-cron"
+main = "index.js"
+compatibility_date = "2025-09-01"
+
+[triggers]
+crons = ["*/10 * * * *"]
+
+[vars]
+CWA_FORECAST_DATASET = "F-D0047-061"
+CWA_OBS_DATASET = "O-A0001-001"
+
+# 機密值：npx wrangler secret put <NAME> --config cron-worker/wrangler.toml
+#   TURSO_DATABASE_URL、TURSO_AUTH_TOKEN、CWA_API_KEY、ADMIN_TOKEN

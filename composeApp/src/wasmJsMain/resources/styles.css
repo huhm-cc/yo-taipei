@@ -1,0 +1,43 @@
+html, body {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    background: #F7F3E8;
+}
+#boot {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #F7F3E8;
+    font-family: monospace;
+    color: #22201E;
+    z-index: 10;
+}
+.boot-card {
+    text-align: center;
+    padding: 24px 28px;
+    background: #FFFCF3;
+    border: 4px solid #22201E;
+    box-shadow: 6px 6px 0 #22201E; /* 硬邊像素陰影，無模糊 */
+    image-rendering: pixelated;
+}
+.boot-card img { image-rendering: pixelated; }
+.boot-title { font-size: 20px; font-weight: bold; margin: 8px 0 12px; }
+.boot-hint { font-size: 12px; margin: 12px 0 0; max-width: 280px; }
+.boot-bar { display: flex; gap: 4px; justify-content: center; }
+.boot-bar span {
+    width: 14px;
+    height: 14px;
+    background: #C85A32;
+    animation: blink 1.2s steps(1) infinite;
+}
+.boot-bar span:nth-child(2) { animation-delay: .2s; background: #E8A817; }
+.boot-bar span:nth-child(3) { animation-delay: .4s; background: #3E8E5A; }
+.boot-bar span:nth-child(4) { animation-delay: .6s; background: #2E75B6; }
+.boot-bar span:nth-child(5) { animation-delay: .8s; background: #C85A32; }
+.boot-bar span:nth-child(6) { animation-delay: 1s; background: #E8A817; }
+@keyframes blink { 50% { opacity: .15; } }

@@ -1,0 +1,27 @@
+# Gradle / Kotlin
+.gradle/
+.kotlin/
+build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing（請放在 GitHub Secrets，不要提交）
+*.jks
+*.keystore
+keystore.properties
+
+# Backend
+backend/node_modules/
+backend/dist/
+.wrangler/
+backend/.dev.vars
+.env
+.env.*
+
+# OS
+.DS_Store
+Thumbs.db

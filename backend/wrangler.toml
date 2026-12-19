@@ -1,0 +1,20 @@
+# Cloudflare Pages 專案設定（靜態網頁 = Compose Wasm 產物，/api/* = Pages Functions）
+name = "yotaipei"
+pages_build_output_dir = "./dist"
+compatibility_date = "2025-09-01"
+
+[vars]
+# true = 免費廣告送出後自動上架；false = 需管理員在 App 內審核
+AUTO_APPROVE_ADS = "false"
+NVIDIA_MODEL = "nvidia/nemotron-3.5-lightning-30b-a3b"
+CWA_FORECAST_DATASET = "F-D0047-061"
+CWA_OBS_DATASET = "O-A0001-001"
+
+# 機密值請用 `npx wrangler pages secret put <NAME> --project-name yotaipei` 設定：
+#   TURSO_DATABASE_URL、TURSO_AUTH_TOKEN、CWA_API_KEY、NVIDIA_API_KEY、
+#   TDX_CLIENT_ID、TDX_CLIENT_SECRET、ADMIN_TOKEN
+
+# 選用：綁定 R2 儲存使用者上傳圖片（未綁定時圖片存在 Turso，上限 750KB）
+# [[r2_buckets]]
+# binding = "IMAGES"
+# bucket_name = "yotaipei-images"

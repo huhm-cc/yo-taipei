@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#22201E">
+    <meta name="description" content="遊台北 YoTaipei：16-bit 像素風台北智慧旅遊與生活社群，12 行政區景點美食住宿、AI 行程、即時交通、每 10 分鐘更新的中央氣象署天氣與在地優惠。">
+    <title>遊台北 YoTaipei</title>
+    <link rel="icon" type="image/png" href="favicon.png">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <link rel="manifest" href="manifest.webmanifest">
+    <link type="text/css" rel="stylesheet" href="styles.css">
+    <script type="application/javascript" src="composeApp.js"></script>
+</head>
+<body>
+<div id="boot">
+    <div class="boot-card">
+        <img src="icon-192.png" width="96" height="96" alt="">
+        <p class="boot-title">遊台北 YoTaipei</p>
+        <div class="boot-bar"><span></span><span></span><span></span><span></span><span></span><span></span></div>
+        <p class="boot-hint">載入像素台北中… Loading pixel Taipei…</p>
+        <noscript><p>請開啟 JavaScript。Please enable JavaScript.</p></noscript>
+    </div>
+</div>
+<script>
+    // Compose 掛上 canvas 後移除載入畫面；不支援 WasmGC 的瀏覽器顯示提示
+    (function () {
+        var boot = document.getElementById('boot');
+        var obs = new MutationObserver(function () {
+            if (document.querySelector('canvas') && boot) { boot.remove(); obs.disconnect(); }
+        });
+        obs.observe(document.body, { childList: true, subtree: true });
+        setTimeout(function () {
+            if (document.getElementById('boot')) {
+                var hint = document.querySelector('.boot-hint');
+                if (hint) hint.textContent = '若一直停在這裡，請改用最新版 Chrome / Edge / Firefox / Safari（需支援 WebAssembly GC）。';
+            }
+        }, 15000);
+    })();
+</script>
+</body>
+</html>
