@@ -91,7 +91,7 @@ class PlannerModel(private val app: AppState) {
                 val times = d.items.map { it.time }.sorted()
                 val items = transform(d.items)
                 // 重新排序後沿用原本的時段
-                d.copy(items = items.mapIndexed { k, it -> it.copy(time = times.getOrElse(k) { it.time }) })
+                d.copy(items = items.mapIndexed { k, item -> item.copy(time = times.getOrElse(k) { item.time }) })
             }
         }
         plan = p.copy(days = newDays)
@@ -109,8 +109,8 @@ class PlannerModel(private val app: AppState) {
     fun remove(dayIdx: Int, itemIdx: Int) = updateDay(dayIdx) { items -> items.filterIndexed { i, _ -> i != itemIdx } }
 
     fun replace(dayIdx: Int, itemIdx: Int, spot: Spot) = updateDay(dayIdx) { items ->
-        items.mapIndexed { i, it ->
-            if (i != itemIdx) it else it.copy(
+        items.mapIndexed { i, item ->
+            if (i != itemIdx) item else item.copy(
                 spotId = spot.id,
                 nameZh = spot.nameZh,
                 nameEn = spot.nameEn,
