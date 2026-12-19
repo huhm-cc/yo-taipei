@@ -115,13 +115,14 @@ fun PlaceDetailScreen(app: AppState, id: String) {
                 SecondaryButton(t("分享", "Share"), { shareText("${p.name}\n${p.address ?: ""}\n${mapUrl(p.lat, p.lng, p.name)}") }, icon = Icons.Outlined.Share)
             }
             val desc = l.pick(p.descZh, p.descEn)
+            val spokenName = placeName(p)
             if (desc.isNotBlank()) {
                 Column(Modifier.padding(horizontal = 16.dp)) {
                     Text(desc, style = Yo.type.body, color = c.textSecondary)
                     Spacer(Modifier.height(4.dp))
                     SecondaryButton(if (speaking) t("停止朗讀", "Stop") else t("語音導覽", "Listen"), {
                         if (speaking) { stopSpeaking(); speaking = false } else {
-                            speak(placeName(p) + "。" + desc, if (l == Lang.ZH) "zh-TW" else "en-US"); speaking = true
+                            speak(spokenName + "。" + desc, if (l == Lang.ZH) "zh-TW" else "en-US"); speaking = true
                         }
                     }, icon = Icons.AutoMirrored.Outlined.VolumeUp)
                 }
