@@ -1,5 +1,5 @@
 // 遊台北 service worker：離線快取（先網路、失敗再用快取）＋推播通知
-const CACHE = 'yotaipei-v5';
+const CACHE = 'yotaipei-v6';
 const API_CACHE = 'yotaipei-api-v1';
 // 離線時仍可查看：求助卡、緊急資訊、退稅、城市誌、夜市、設施、收藏、店家清單與地圖圖磚
 const OFFLINE_API = /^\/api\/(meta|sos|shopping|magazine|night-markets|themes|facilities|favorites|places|weather|tiles)\b/;
@@ -41,8 +41,10 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   const isPage = req.mode === 'navigate';
+  // 檔名有雜湊（xxxxxxxx.wasm）的可以用快取；其他（頁面、composeApp.js）每次都向伺服器確認，避免跑到舊版
+  const hashed = /[0-9a-f]{16,}\.(wasm|js)$/.test(url.pathname);
   event.respondWith(
-    fetch(req)
+    fetch(req, hashed ? undefined : { cache: 'no-cache' })
       .then((res) => {
         if (res.ok && (isPage || /\.(js|wasm|css|png|ttf|otf|json|webmanifest|cvr|xml)$/.test(url.pathname))) {
           const copy = res.clone();
