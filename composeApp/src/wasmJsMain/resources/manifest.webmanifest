@@ -17,7 +17,7 @@
   ],
   "shortcuts": [
     { "name": "找廁所", "url": "/toilet", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
-    { "name": "動態", "url": "/threads", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "動態", "url": "/posts", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
     { "name": "交通", "url": "/transit", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
     { "name": "通知", "url": "/notifications", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
   ]

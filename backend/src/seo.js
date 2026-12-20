@@ -26,7 +26,7 @@ const FACILITY = {
 const STATIC = {
   '/': [NAME + '｜台北在地旅遊與生活', DEFAULT_DESC],
   '/explore': ['探索台北店家景點', '依營業中、商圈、捷運線、預算、無障礙與親子友善篩選台北店家景點。'],
-  '/threads': ['台北串文', '在地人分享的台北美食、景點、路況與天氣串文。'],
+  '/posts': ['台北動態', '在地人分享的台北美食、景點、路況與天氣串文。'],
   '/transit': ['台北捷運公車即時到站', '最近捷運站到站倒數、路線狀態、公車預估到站、YouBike 空位與下車提醒。'],
   '/essentials': ['台北便利資訊', '公廁、飲水機、哺乳室、無障礙電梯、藥局、醫院、警察局與求助資訊。'],
   '/rain': ['台北下雨天去哪', '下雨時的室內、地下街與騎樓路線，以及附近的室內景點。'],
@@ -131,7 +131,7 @@ export async function seoFor(rawPath, search, db) {
     return page(`${u.display_name}（@${u.username}）`, u.bio || `${u.display_name} 在遊台北的串文。`);
   }
 
-  if (segs[0] === 't' && segs[1] && db) {
+  if ((segs[0] === 't' || segs[0] === 'post') && segs[1] && db) {
     const t = await db.first(
       'SELECT t.content, t.hidden, a.username, a.display_name FROM threads t JOIN accounts a ON a.id = t.account_id WHERE t.id = ? AND a.banned_at IS NULL',
       [segs[1]],
@@ -150,7 +150,7 @@ function list(rows) {
 function homeHtml() {
   const links = [
     ['/transit', '捷運公車即時到站'], ['/toilet', '附近公廁'], ['/rain', '下雨天去哪'], ['/night-markets', '夜市攤位'],
-    ['/themes', '主題懶人包'], ['/magazine', '城市誌'], ['/sos', '緊急求助'], ['/tax-refund', '退稅與伴手禮'], ['/threads', '台北串文'],
+    ['/themes', '主題懶人包'], ['/magazine', '城市誌'], ['/sos', '緊急求助'], ['/tax-refund', '退稅與伴手禮'], ['/posts', '台北動態'],
   ];
   return `<p>${esc(DEFAULT_DESC)}</p><nav><ul>${links.map(([h, n]) => `<li><a href="${h}">${esc(n)}</a></li>`).join('')}</ul></nav>`
     + `<h2>熱門商圈</h2>${list(AREAS.map((a) => [`/places?area=${a.id}`, a.nameZh, a.nameEn]))}`;
@@ -191,7 +191,7 @@ export function injectSeo(html, seo, url) {
 
 export async function sitemap(db) {
   const urls = [
-    '/', '/explore', '/threads', '/transit', '/essentials', '/rain', '/themes', '/magazine', '/night-markets', '/sos', '/help-card',
+    '/', '/explore', '/posts', '/transit', '/essentials', '/rain', '/themes', '/magazine', '/night-markets', '/sos', '/help-card',
     '/tax-refund', '/departure', '/wheel', '/gacha', '/download', '/map', '/metro', '/about', '/changelog', '/support', '/privacy', '/terms',
     ...FACILITY_TYPES.map((f) => `/${f}`),
     ...MAGAZINE.map((a) => `/magazine/${a.id}`),

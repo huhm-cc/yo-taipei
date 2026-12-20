@@ -78,6 +78,8 @@ fun App() {
         )
     }
 
+    // 第一次依網址打開畫面之前，不要把網址列改掉（否則會被蓋成首頁）
+    var routed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         if (session.loggedIn) {
             app.openPath(startRaw)
@@ -95,12 +97,13 @@ fun App() {
                 if (path == "/signup") authMode = "register"
             }
         }
+        routed = true
     }
 
     // 網址列跟著畫面走
     val top = app.stack.lastOrNull()
-    LaunchedEffect(session.loggedIn, app.tab, top, publicPath, authMode, app.explore, tokenPage) {
-        if (tokenPage != null) return@LaunchedEffect
+    LaunchedEffect(routed, session.loggedIn, app.tab, top, publicPath, authMode, app.explore, tokenPage) {
+        if (!routed || tokenPage != null) return@LaunchedEffect
         val path = when {
             sharedTrip != null && !session.loggedIn -> return@LaunchedEffect
             session.loggedIn -> Routes.pathOf(app.tab, top, app.explore)

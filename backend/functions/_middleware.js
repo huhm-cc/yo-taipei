@@ -18,6 +18,10 @@ export async function onRequest(context) {
   if (url.pathname === '/google842af7fdfe7c840c.html' || url.pathname === '/google842af7fdfe7c840c') {
     return new Response('google-site-verification: google842af7fdfe7c840c.html', { headers: { 'content-type': 'text/html; charset=utf-8' } });
   }
+  // 舊網址轉到新網址
+  if (url.pathname === '/threads' || url.pathname === '/threads/') return Response.redirect(`https://${CANONICAL_HOST}/posts${url.search}`, 301);
+  if (url.pathname.startsWith('/t/')) return Response.redirect(`https://${CANONICAL_HOST}/post/${url.pathname.slice(3)}${url.search}`, 301);
+
   if (url.pathname === '/robots.txt') {
     return new Response(robots(), { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
   }

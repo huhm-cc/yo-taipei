@@ -338,7 +338,7 @@ class NotificationWorker(ctx: Context, params: androidx.work.WorkerParameters) :
                 val title = n.optString(if (en) "titleEn" else "titleZh")
                 val text = n.optString(if (en) "bodyEn" else "bodyZh")
                 val path = n.optString("url").takeIf { it.isNotBlank() && it != "null" }
-                    ?: n.optString("threadId").takeIf { it.isNotBlank() && it != "null" }?.let { "/t/$it" } ?: "/notifications"
+                    ?: n.optString("threadId").takeIf { it.isNotBlank() && it != "null" }?.let { "/post/$it" } ?: "/notifications"
                 val intent = Intent(applicationContext, MainActivity::class.java).putExtra("path", path).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 val pi = android.app.PendingIntent.getActivity(applicationContext, n.optString("id").hashCode(), intent, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
                 val notif = NotificationCompat.Builder(applicationContext, "social")

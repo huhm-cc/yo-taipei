@@ -1,5 +1,5 @@
 // 遊台北 service worker：離線快取（先網路、失敗再用快取）＋推播通知
-const CACHE = 'yotaipei-v4';
+const CACHE = 'yotaipei-v5';
 const API_CACHE = 'yotaipei-api-v1';
 // 離線時仍可查看：求助卡、緊急資訊、退稅、城市誌、夜市、設施、收藏、店家清單與地圖圖磚
 const OFFLINE_API = /^\/api\/(meta|sos|shopping|magazine|night-markets|themes|facilities|favorites|places|weather|tiles)\b/;

@@ -147,7 +147,7 @@ export async function notify(db, env, waitUntil, { accountId, kind, actorId, thr
   if (!subs.length) return;
   waitUntil(Promise.all(subs.map((s) => {
     const txt = textFor({ kind, actor_username: actor?.username }, s.lang);
-    return sendPush(db, env, s, { ...txt, url: url || (threadId ? `/t/${threadId}` : '/notifications'), tag: `${kind}:${threadId || actorId}` });
+    return sendPush(db, env, s, { ...txt, url: url || (threadId ? `/post/${threadId}` : '/notifications'), tag: `${kind}:${threadId || actorId}` });
   })));
 }
 

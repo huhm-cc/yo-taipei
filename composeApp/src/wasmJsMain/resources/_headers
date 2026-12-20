@@ -1,8 +1,10 @@
 /*.wasm
-  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+  Cache-Control: no-cache
 /*.js
-  Cache-Control: public, max-age=3600, stale-while-revalidate=86400
+  Cache-Control: no-cache
+/*.mjs
+  Cache-Control: no-cache
 /composeResources/*
-  Cache-Control: public, max-age=86400, stale-while-revalidate=604800
+  Cache-Control: public, max-age=3600
 /sw.js
   Cache-Control: no-cache

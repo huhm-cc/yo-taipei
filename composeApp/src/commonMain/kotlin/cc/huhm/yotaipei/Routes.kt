@@ -50,11 +50,11 @@ object Routes {
         if (a in FACILITIES && b == null) return RouteTarget(Tab.Essentials, Route.Facility(a))
         return when (a) {
             "explore" -> RouteTarget(Tab.Explore)
-            "threads" -> RouteTarget(Tab.Threads)
+            "posts", "threads" -> RouteTarget(Tab.Threads)
             "transit" -> RouteTarget(Tab.Transit)
             "essentials" -> RouteTarget(Tab.Essentials)
             "me" -> RouteTarget(Tab.Me)
-            "t" -> b?.let { RouteTarget(Tab.Threads, Route.ThreadDetail(it)) }
+            "post", "t" -> b?.let { RouteTarget(Tab.Threads, Route.ThreadDetail(it)) }
             "compose" -> RouteTarget(Tab.Threads, Route.Compose(parentId = qs["reply"], quoteId = qs["quote"]))
             "places" -> if (qs.keys.any { it in LIST_KEYS }) {
                 RouteTarget(Tab.Explore, Route.PlaceList("", "", qs.filterKeys { it in LIST_KEYS || it == "q" }))
@@ -107,7 +107,7 @@ object Routes {
     fun pathOf(tab: Tab, route: Route?, explore: ExploreFilters = ExploreFilters()): String = when (route) {
         null -> when (tab) {
             Tab.Explore -> if (explore.isEmpty) "/" else "/places?" + explore.toQuery()
-            Tab.Threads -> "/threads"
+            Tab.Threads -> "/posts"
             Tab.Transit -> "/transit"
             Tab.Essentials -> "/essentials"
             Tab.Me -> "/me"
@@ -123,7 +123,7 @@ object Routes {
         is Route.NightMarket -> "/night-markets/${encode(route.id)}"
         Route.Rain -> "/rain"
         Route.Planner -> "/planner"
-        is Route.ThreadDetail -> "/t/${encode(route.id)}"
+        is Route.ThreadDetail -> "/post/${encode(route.id)}"
         is Route.Compose -> when {
             route.parentId != null -> "/compose?reply=${encode(route.parentId)}"
             route.quoteId != null -> "/compose?quote=${encode(route.quoteId)}"

@@ -135,7 +135,7 @@ val CHANGELOG = listOf(
             "串文可以檢舉；官方可隱藏、刪除串文，管理會員與認證",
             "新增通知中心：回覆、按讚、轉發、引用、追蹤與官方公告",
             "網頁版可安裝到主畫面（PWA），並支援推播通知；Android 版會在背景檢查新通知",
-            "每個頁面都有自己的網址，例如 /toilet、/support、/about、/changelog",
+            "每個頁面都有自己的網址，例如 /toilet、/posts、/support、/about、/changelog",
             "新增客服中心、關於頁與這份更新紀錄",
         ),
         listOf(
