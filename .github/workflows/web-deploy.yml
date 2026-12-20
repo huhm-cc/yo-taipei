@@ -160,7 +160,7 @@ jobs:
           BASE=https://yotaipei.pages.dev
           check() {
             for i in 1 2 3 4 5; do
-              code=$(curl -s -o /tmp/out -w '%{http_code}' "$BASE$1") || code=000
+              code=$(curl -sL -o /tmp/out -w '%{http_code}' "$BASE$1") || code=000
               if [ "$code" = "200" ] && grep -q "$2" /tmp/out; then echo "✔ $1"; return 0; fi
               sleep 10
             done
