@@ -18,7 +18,7 @@ export function overpassQuery(scope, { prefix = '', timeout = 25 } = {}) {
 }
 
 export async function overpass(query, fetchImpl = fetch, timeoutMs = 25_000) {
-  let lastErr;
+  const errs = [];
   for (const u of OVERPASS_URLS) {
     try {
       const resp = await fetchImpl(u, {
@@ -27,12 +27,13 @@ export async function overpass(query, fetchImpl = fetch, timeoutMs = 25_000) {
         body: `data=${encodeURIComponent(query)}`,
         signal: AbortSignal.timeout(timeoutMs),
       });
-      if (!resp.ok) { lastErr = new Error(`Overpass ${new URL(u).hostname} HTTP ${resp.status}`); continue; }
-      const data = await resp.json();
+      const text = await resp.text();
+      if (!resp.ok || !text.startsWith('{')) { errs.push(`${new URL(u).hostname} ${resp.status} ${text.slice(0, 80).replace(/\s+/g, ' ')}`); continue; }
+      const data = JSON.parse(text);
       return Array.isArray(data.elements) ? data.elements : [];
-    } catch (e) { lastErr = new Error(`Overpass ${new URL(u).hostname}: ${e.message}`); }
+    } catch (e) { errs.push(`${new URL(u).hostname}: ${e.message}`); }
   }
-  throw lastErr || new Error('Overpass 無回應');
+  throw new Error(`Overpass: ${errs.join(' / ')}`);
 }
 
 // [category, grp, 中文類型]
