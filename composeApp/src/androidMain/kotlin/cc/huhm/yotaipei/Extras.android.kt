@@ -229,6 +229,16 @@ actual fun radioStop() {
     player = null
 }
 
+actual fun radioProgramTimeMs(): Long? {
+    val p = player ?: return null
+    val tl = p.currentTimeline
+    if (tl.isEmpty) return null
+    val w = androidx.media3.common.Timeline.Window()
+    tl.getWindow(p.currentMediaItemIndex, w)
+    if (w.windowStartTimeMs == androidx.media3.common.C.TIME_UNSET) return null
+    return w.windowStartTimeMs + p.currentPosition
+}
+
 actual fun radioLatencyMs(): Long? {
     val p = player ?: return null
     val off = p.currentLiveOffset

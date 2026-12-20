@@ -118,3 +118,5 @@ expect fun radioPlay(url: String, hls: Boolean, onState: (String) -> Unit)
 expect fun radioStop()
 /** 播放器落後直播多少毫秒（字幕對齊用），不知道就回 null */
 expect fun radioLatencyMs(): Long?
+/** 目前播到的節目時間（HLS 的 PROGRAM-DATE-TIME，毫秒）；字幕用這個對齊最準 */
+expect fun radioProgramTimeMs(): Long?

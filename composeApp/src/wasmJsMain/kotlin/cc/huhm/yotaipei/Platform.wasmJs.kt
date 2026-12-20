@@ -437,4 +437,10 @@ private fun jsRadioLatency(): Double = js(
 
 actual fun radioPlay(url: String, hls: Boolean, onState: (String) -> Unit) = jsRadioPlay(url, hls, onState)
 actual fun radioStop() = jsRadioStop()
+private fun jsRadioProgramTime(): Double = js(
+    "(function () { try { var h = window.__yoHls; var d = h && h.playingDate; if (d && !isNaN(d.getTime())) return d.getTime(); return -1; } catch (e) { return -1; } })()",
+)
+
+actual fun radioProgramTimeMs(): Long? = jsRadioProgramTime().let { if (it < 0) null else it.toLong() }
+
 actual fun radioLatencyMs(): Long? = jsRadioLatency().let { if (it < 0) null else it.toLong() }

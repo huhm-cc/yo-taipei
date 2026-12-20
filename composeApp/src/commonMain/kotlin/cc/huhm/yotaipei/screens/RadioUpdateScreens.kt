@@ -162,13 +162,14 @@ fun RadioTicker(app: AppState) {
     }
     LaunchedEffect(ch.id) {
         while (true) {
-            // 聲音比時間軸晚：用播放器回報的延遲，不知道就抓 8 秒
-            val t = nowMillis() + serverOffset - (radioLatencyMs() ?: 8_000L)
+            // 最準：播放器回報「現在播到節目時間的哪一刻」（HLS PROGRAM-DATE-TIME）
+            // 拿不到（例如音樂串流）才用伺服器時間減掉延遲估算
+            val t = cc.huhm.yotaipei.radioProgramTimeMs() ?: (nowMillis() + serverOffset - (radioLatencyMs() ?: 8_000L))
             var seg = app.radioSegment
             val n = next
             if (n != null && (isoToMillis(n.startAt) ?: Long.MAX_VALUE) <= t) { app.radioSegment = n; seg = n }
             app.radioCaption = currentCue(seg, t)
-            delay(300)
+            delay(150)
         }
     }
 }
