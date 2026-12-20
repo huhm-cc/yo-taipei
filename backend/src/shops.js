@@ -69,13 +69,18 @@ export async function nearby({ db, env, url, waitUntil }) {
   let fetched = 0;
   const own = cellOf(lat, lng);
   // 沒抓過的格子當場抓（最多 2 格，優先自己這格）；過期的背景更新
-  const now2 = missing.sort((a) => (a === own ? -1 : 1)).slice(0, 2);
-  const results = await Promise.allSettled(now2.map((c) => fetchCell(db, c)));
+  missing.sort((a) => (a === own ? -1 : 1));
+  let shopRows = await shopsInBox(db, lat, lng, radius);
+  // 資料庫已經有附近的店（例如全台北匯入過）就不讓使用者等，改在背景補抓
+  const blocking = shopRows.length < 5 ? missing.slice(0, 2) : [];
+  const results = await Promise.allSettled(blocking.map((c) => fetchCell(db, c)));
   for (const r of results) if (r.status === 'fulfilled') fetched += r.value;
-  const later = [...missing.slice(2), ...stale].slice(0, 2);
+  const later = [...missing.filter((c) => !blocking.includes(c)), ...stale].slice(0, 2);
   if (later.length && waitUntil) waitUntil(Promise.allSettled(later.map((c) => fetchCell(db, c))));
+  if (fetched) shopRows = await shopsInBox(db, lat, lng, radius);
+  const now2 = blocking;
 
-  const [shopRows, places, stations] = await Promise.all([shopsInBox(db, lat, lng, radius), loadPlaces(db), stationsFor(env)]);
+  const [places, stations] = await Promise.all([loadPlaces(db), stationsFor(env)]);
   const curated = places.filter((p) => Number.isFinite(p.lat) && (distanceM(lat, lng, p.lat, p.lng) ?? 1e9) <= radius);
   let rows = mergeRows(curated, shopRows)
     .map((r) => ({ r, d: distanceM(lat, lng, r.lat, r.lng) }))
@@ -90,7 +95,7 @@ export async function nearby({ db, env, url, waitUntil }) {
     total,
     radius,
     fetched,
-    pending: missing.length > now2.length || results.some((r) => r.status === 'rejected'),
+    pending: (missing.length > now2.length && shopRows.length < 5) || results.some((r) => r.status === 'rejected'),
     fetchError: results.find((r) => r.status === 'rejected')?.reason?.message || undefined,
     updatedAt: t,
   };

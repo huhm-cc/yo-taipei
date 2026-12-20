@@ -3,6 +3,8 @@ import { DISTRICT_BY_ZH } from './util.js';
 
 export const OVERPASS_URLS = [
   'https://overpass-api.de/api/interpreter',
+  'https://overpass.osm.jp/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
   'https://overpass.private.coffee/api/interpreter',
   'https://overpass.kumi.systems/api/interpreter',
 ];
@@ -19,13 +21,16 @@ export function overpassQuery(scope, { prefix = '', timeout = 25 } = {}) {
 
 export async function overpass(query, fetchImpl = fetch, timeoutMs = 25_000) {
   const errs = [];
+  const deadline = Date.now() + timeoutMs;
   for (const u of OVERPASS_URLS) {
+    const left = deadline - Date.now();
+    if (left < 2000) break;
     try {
       const resp = await fetchImpl(u, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'YoTaipei/1.0 (https://yotp.huhm.cc)' },
         body: `data=${encodeURIComponent(query)}`,
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: AbortSignal.timeout(Math.min(left, Math.max(8000, timeoutMs / 2))),
       });
       const text = await resp.text();
       if (!resp.ok || !text.startsWith('{')) { errs.push(`${new URL(u).hostname} ${resp.status} ${(/<strong[^>]*>Error<\/strong>:?([^<]*)/.exec(text)?.[1] || text.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').slice(0, 160)}`); continue; }
