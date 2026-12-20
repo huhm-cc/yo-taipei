@@ -10,6 +10,7 @@ import * as guide from './guide-routes.js';
 import * as push from './push.js';
 import * as admin from './admin.js';
 import * as metro from './metro.js';
+import * as security from './security.js';
 import { listFacilities } from './facilities.js';
 import { getMetro, getBusEta, getYouBike, getLines, getStationBoard, findFlight } from './transit.js';
 
@@ -60,6 +61,11 @@ const routes = [
   ['POST', '/api/threads/:id/report', threads.reportThread],
 
   ['GET', '/api/app/latest', guide.appLatest],
+  ['POST', '/api/auth/forgot', security.forgotPassword],
+  ['POST', '/api/auth/reset', security.resetPassword],
+  ['POST', '/api/auth/verify-email', security.verifyEmail],
+  ['POST', '/api/auth/resend-verify', security.resendVerify],
+  ['POST', '/api/log', security.logClientError],
   ['GET', '/api/metro/arrivals', metro.arrivals],
   ['GET', '/api/metro/crowding', metro.crowding],
   ['GET', '/api/metro/lost-items', metro.lostItems],
@@ -79,6 +85,7 @@ const routes = [
   ['POST', '/api/admin/users/:id', admin.updateUser],
   ['POST', '/api/admin/broadcast', admin.sendBroadcast],
   ['GET', '/api/admin/support', admin.listTickets],
+  ['GET', '/api/admin/errors', admin.listErrors],
   ['POST', '/api/admin/support/:id', admin.answerTicket],
   ['GET', '/api/users', threads.searchUsers],
   ['GET', '/api/users/:username', threads.getProfile],

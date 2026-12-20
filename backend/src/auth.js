@@ -1,4 +1,5 @@
 // 會員：email + 使用者名稱 + 密碼（PBKDF2-SHA256，鹽值每人不同），登入後發 session token（只存雜湊）
+import { verifyHuman, sendVerifyEmail } from './security.js';
 import { HttpError, bad, unauthorized, forbidden, now, sha256Hex, tooMany, uid, readJson } from './util.js';
 
 const ITERATIONS = 60_000;
@@ -18,7 +19,7 @@ const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const randomB64 = (n) => b64(crypto.getRandomValues(new Uint8Array(n)));
 const randomToken = () => [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
 
-async function pbkdf2(password, saltB64, iterations) {
+export async function pbkdf2(password, saltB64, iterations) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
   const salt = Uint8Array.from(atob(saltB64), (c) => c.charCodeAt(0));
   const bits = await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, key, 256);
@@ -47,11 +48,12 @@ export function publicAccount(row, env) {
     lang: row.lang || 'zh',
     isAdmin: !!row.is_admin || isOfficial(row.username) || adminEmails(env || {}).includes(String(row.email).toLowerCase()),
     verified: !!row.verified || isOfficial(row.username),
+    emailVerified: !!row.email_verified,
     createdAt: row.created_at,
   };
 }
 
-async function throttle(db, key, limit, windowMs) {
+export async function throttle(db, key, limit, windowMs) {
   const t = now();
   const row = await db.first('SELECT COUNT(*) AS n FROM auth_attempts WHERE key = ? AND created_at > ?', [key, t - windowMs]);
   if ((row?.n || 0) >= limit) throw tooMany('嘗試次數太多，請稍後再試');
@@ -59,7 +61,7 @@ async function throttle(db, key, limit, windowMs) {
   if (Math.random() < 0.05) db.execute('DELETE FROM auth_attempts WHERE created_at < ?', [t - 86_400_000]).catch(() => {});
 }
 
-function clientIp(request) {
+export function clientIp(request) {
   return request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'local';
 }
 
@@ -72,7 +74,7 @@ async function createSession(db, accountId, request) {
   return token;
 }
 
-function validatePassword(pw) {
+export function validatePassword(pw) {
   if (typeof pw !== 'string' || pw.length < 8) throw bad('密碼至少 8 個字元', 'weak_password');
   if (pw.length > 128) throw bad('密碼太長', 'weak_password');
 }
@@ -89,6 +91,7 @@ export async function register({ request, db, env }) {
   if (looksOfficial(username) && !(official && officialEmails(env).includes(email))) throw bad('這個使用者名稱保留給官方帳號', 'username_taken');
   validatePassword(password);
   await throttle(db, `reg:${clientIp(request)}`, 10, 3600_000);
+  await verifyHuman(request, env, body.turnstile);
   const exists = await db.first('SELECT email, username FROM accounts WHERE email = ? OR username = ?', [email, username]);
   if (exists) {
     if (exists.email.toLowerCase() === email) throw new HttpError(409, '這個 Email 已經註冊過，請直接登入', 'email_taken');
@@ -105,6 +108,7 @@ export async function register({ request, db, env }) {
   );
   const token = await createSession(db, id, request);
   const row = await db.first('SELECT * FROM accounts WHERE id = ?', [id]);
+  sendVerifyEmail(db, env, row, new URL(request.url).origin).catch(() => {});
   return { token, account: publicAccount(row, env) };
 }
 
@@ -223,6 +227,9 @@ export async function deleteAccount({ request, db, env }) {
   const hash = await pbkdf2(String(body.password || ''), row.pass_salt, row.pass_iter);
   if (!timingSafeEqual(hash, row.pass_hash)) throw unauthorized('密碼不正確');
   const id = acc.id;
+  // 上傳的圖片檔（KV／R2）一併刪除
+  const files = await db.all('SELECT r2_key FROM uploads WHERE account_id = ? AND r2_key IS NOT NULL', [id]).catch(() => []);
+  await Promise.all(files.map((f) => (f.r2_key.startsWith('kv:') ? env.IMAGES_KV?.delete(f.r2_key.slice(3)) : env.IMAGES?.delete(f.r2_key))).filter(Boolean)).catch(() => {});
   // Turso 的 PRAGMA foreign_keys 不一定開啟，逐表刪除確保乾淨
   await db.batch([
     { sql: 'DELETE FROM thread_likes WHERE account_id = ?', args: [id] },
@@ -241,6 +248,7 @@ export async function deleteAccount({ request, db, env }) {
     { sql: 'DELETE FROM uploads WHERE account_id = ?', args: [id] },
     { sql: 'DELETE FROM notifications WHERE account_id = ? OR actor_id = ?', args: [id, id] },
     { sql: 'DELETE FROM push_subs WHERE account_id = ?', args: [id] },
+    { sql: 'DELETE FROM auth_tokens WHERE account_id = ?', args: [id] },
     { sql: 'DELETE FROM thread_reports WHERE account_id = ?', args: [id] },
     { sql: 'UPDATE support_tickets SET account_id = NULL WHERE account_id = ?', args: [id] },
     { sql: "UPDATE places SET created_by = NULL WHERE created_by = ?", args: [id] },

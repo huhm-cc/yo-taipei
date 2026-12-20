@@ -2,6 +2,7 @@
 import { bad, notFound, forbidden, now, readJson, uid, tooMany, assertClean, HttpError, isHttpUrl } from './util.js';
 import { requireAccount, currentAccount, requireAdmin, isOfficial } from './auth.js';
 import { notify } from './push.js';
+import { throttle } from './auth.js';
 import { matchPlace } from './places.js';
 
 const MAX_LEN = 500;
@@ -110,6 +111,7 @@ export async function getThread({ db, env, request, params }) {
 
 export async function createThread({ db, env, request, waitUntil }) {
   const acc = await requireAccount(request, db, env);
+  await throttle(db, `post:${acc.id}`, 15, 600_000);
   const body = await readJson(request, 20_000);
   const content = String(body.content || '').trim();
   const imageUrl = body.imageUrl ? String(body.imageUrl) : null;
@@ -288,7 +290,8 @@ export async function uploadImage({ db, env, request, url }) {
   const b64 = m[2].replace(/\s+/g, '');
   const size = Math.floor((b64.length * 3) / 4);
   const useR2 = !!env.IMAGES;
-  const maxBytes = useR2 ? 5_000_000 : 750_000;
+  const useKv = !useR2 && !!env.IMAGES_KV;
+  const maxBytes = useR2 || useKv ? 5_000_000 : 750_000;
   if (size > maxBytes) throw new HttpError(413, `圖片太大（上限 ${Math.round(maxBytes / 1000)} KB）`, 'too_large');
   const t = now();
   const recent = await db.first('SELECT COUNT(*) AS n FROM uploads WHERE account_id = ? AND created_at > ?', [acc.id, t - 3600_000]);
@@ -297,6 +300,10 @@ export async function uploadImage({ db, env, request, url }) {
   if (useR2) {
     await env.IMAGES.put(id, b64ToBytes(b64), { httpMetadata: { contentType: mime } });
     await db.execute('INSERT INTO uploads (id, account_id, mime, size, data_b64, r2_key, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?)', [id, acc.id, mime, size, id, t]);
+  } else if (useKv) {
+    // Workers KV（免費方案即可使用，單檔上限 25MB）
+    await env.IMAGES_KV.put(id, b64ToBytes(b64), { metadata: { mime } });
+    await db.execute('INSERT INTO uploads (id, account_id, mime, size, data_b64, r2_key, created_at) VALUES (?, ?, ?, ?, NULL, ?, ?)', [id, acc.id, mime, size, `kv:${id}`, t]);
   } else {
     await db.execute('INSERT INTO uploads (id, account_id, mime, size, data_b64, r2_key, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)', [id, acc.id, mime, size, b64, t]);
   }
@@ -307,7 +314,11 @@ export async function getImage({ db, env, params }) {
   const row = await db.first('SELECT mime, data_b64, r2_key FROM uploads WHERE id = ?', [params.id]);
   if (!row) throw notFound('找不到圖片');
   let bytes;
-  if (row.r2_key) {
+  if (row.r2_key && row.r2_key.startsWith('kv:')) {
+    const buf = env.IMAGES_KV ? await env.IMAGES_KV.get(row.r2_key.slice(3), 'arrayBuffer') : null;
+    if (!buf) throw notFound('找不到圖片');
+    bytes = buf;
+  } else if (row.r2_key) {
     const obj = env.IMAGES ? await env.IMAGES.get(row.r2_key) : null;
     if (!obj) throw notFound('找不到圖片');
     bytes = await obj.arrayBuffer();

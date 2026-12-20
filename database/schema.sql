@@ -35,6 +35,7 @@ CREATE TABLE IF NOT EXISTS accounts (
   is_admin      INTEGER NOT NULL DEFAULT 0,
   verified      INTEGER NOT NULL DEFAULT 0,
   banned_at     INTEGER,
+  email_verified INTEGER NOT NULL DEFAULT 0,
   created_at    INTEGER NOT NULL,
   last_seen     INTEGER NOT NULL
 );
@@ -292,3 +293,25 @@ CREATE TABLE IF NOT EXISTS support_tickets (
   reply       TEXT,
   created_at  INTEGER NOT NULL
 );
+
+-- v4：重設密碼／Email 驗證 token、前端錯誤記錄
+CREATE TABLE IF NOT EXISTS auth_tokens (
+  id          TEXT PRIMARY KEY,
+  token_hash  TEXT NOT NULL UNIQUE,
+  account_id  TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  expires_at  INTEGER NOT NULL,
+  used_at     INTEGER,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_account ON auth_tokens(account_id, kind);
+
+CREATE TABLE IF NOT EXISTS client_errors (
+  id          TEXT PRIMARY KEY,
+  platform    TEXT,
+  version     TEXT,
+  path        TEXT,
+  message     TEXT NOT NULL,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_client_errors_time ON client_errors(created_at);

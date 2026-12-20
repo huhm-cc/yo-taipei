@@ -18,8 +18,9 @@ export async function overview({ db, env, request }) {
             (SELECT COUNT(DISTINCT thread_id) FROM thread_reports WHERE status = 'open') AS openReports,
             (SELECT COUNT(*) FROM ads WHERE status = 'pending') AS pendingAds,
             (SELECT COUNT(*) FROM support_tickets WHERE status = 'open') AS openTickets,
-            (SELECT COUNT(*) FROM push_subs) AS pushSubs`,
-    [day, day],
+            (SELECT COUNT(*) FROM push_subs) AS pushSubs,
+            (SELECT COUNT(*) FROM client_errors WHERE created_at > ?) AS clientErrors`,
+    [day, day, day],
   );
   return r;
 }
@@ -194,4 +195,10 @@ export async function answerTicket({ db, env, request, params, waitUntil }) {
   await db.execute('UPDATE support_tickets SET reply = ?, status = ? WHERE id = ?', [reply, status, row.id]);
   if (row.account_id && body.reply) await notifyModeration(db, env, waitUntil, row.account_id, `客服回覆：${reply.slice(0, 80)}`, `Support replied: ${reply.slice(0, 80)}`);
   return { ok: true };
+}
+
+export async function listErrors({ db, env, request }) {
+  await requireAdmin(request, db, env);
+  const rows = await db.all('SELECT * FROM client_errors ORDER BY created_at DESC LIMIT 50');
+  return { items: rows.map((r) => ({ id: r.id, platform: r.platform, version: r.version, path: r.path, message: r.message, createdAt: r.created_at })) };
 }

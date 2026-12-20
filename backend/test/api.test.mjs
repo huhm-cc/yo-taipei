@@ -111,8 +111,8 @@ function fakeExternalFetch(input, init = {}) {
 }
 
 
-async function call(method, path, { body, token, admin } = {}) {
-  const headers = { 'content-type': 'application/json', 'cf-connecting-ip': '1.2.3.4' };
+async function call(method, path, { body, token, admin, headers: extra } = {}) {
+  const headers = { 'content-type': 'application/json', 'cf-connecting-ip': extra?.ip || '1.2.3.4', ...(extra || {}) };
   if (token) headers.authorization = `Bearer ${token}`;
   if (admin) headers.authorization = `Bearer ${admin}`;
   const req = new Request(`https://yotaipei.test${path}`, { method, headers, body: body ? JSON.stringify(body) : undefined });
@@ -720,4 +720,45 @@ test('metro (openfun): tolerant parsing, missing token, download latest', async 
   assert.equal(d.data.version, '2.3.9');
   delete env.__fetch;
   delete env.OPENFUN_TOKEN;
+});
+
+test('security: turnstile, forgot/reset password via mail, email verification, client error log', async () => {
+  const mails = [];
+  env.RESEND_API_KEY = 're_test';
+  env.TURNSTILE_SECRET = 'ts_test';
+  env.__fetch = async (u, init) => {
+    if (String(u).includes('turnstile')) return Response.json({ success: init.body.get('response') === 'good' });
+    if (String(u).includes('resend.com')) { mails.push(JSON.parse(init.body)); return Response.json({ id: 'm1' }); }
+    return new Response('x', { status: 404 });
+  };
+  const bad = await call('POST', '/api/auth/register', { headers: { ip: '5.5.5.5' }, body: { email: 'bot@example.com', username: 'bot_one', password: 'password-1' } });
+  assert.equal(bad.status, 400);
+  const fail = await call('POST', '/api/auth/register', { headers: { ip: '5.5.5.5' }, body: { email: 'bot@example.com', username: 'bot_one', password: 'password-1', turnstile: 'nope' } });
+  assert.equal(fail.status, 400);
+  const ok = await call('POST', '/api/auth/register', { headers: { ip: '5.5.5.5' }, body: { email: 'mail@example.com', username: 'mail_user', password: 'password-1', turnstile: 'good' } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.equal(ok.data.account.emailVerified, false);
+  await new Promise((r) => setTimeout(r, 50));
+  const verifyMail = mails.find((m) => m.subject.includes('確認'));
+  assert.ok(verifyMail);
+  const vtoken = verifyMail.text.match(/token=([0-9a-f]{64})/)[1];
+  assert.equal((await call('POST', '/api/auth/verify-email', { body: { token: vtoken } })).status, 200);
+  assert.equal((await call('GET', '/api/me', { token: ok.data.token })).data.account.emailVerified, true);
+  assert.equal((await call('POST', '/api/auth/verify-email', { body: { token: vtoken } })).status, 400);
+
+  const f = await call('POST', '/api/auth/forgot', { headers: { ip: '7.7.7.7' }, body: { email: 'mail@example.com', turnstile: 'good' } });
+  assert.equal(f.data.mail, true);
+  const none = await call('POST', '/api/auth/forgot', { headers: { ip: '7.7.7.7' }, body: { email: 'nobody@example.com', turnstile: 'good' } });
+  assert.equal(none.data.ok, true);
+  const resetMail = mails.find((m) => m.subject.includes('重設'));
+  const rtoken = resetMail.text.match(/token=([0-9a-f]{64})/)[1];
+  assert.equal((await call('POST', '/api/auth/reset', { body: { token: rtoken, password: 'brand-new-pass' } })).status, 200);
+  assert.equal((await call('GET', '/api/me', { token: ok.data.token })).status, 401);
+  assert.equal((await call('POST', '/api/auth/login', { body: { login: 'mail_user', password: 'brand-new-pass' } })).status, 200);
+  assert.equal((await call('POST', '/api/auth/reset', { body: { token: rtoken, password: 'another-pass-1' } })).status, 400);
+  // Android 不帶 token 也能註冊（靠頻率限制）
+  const android = await call('POST', '/api/auth/register', { headers: { 'x-client': 'android', ip: '6.6.6.6' }, body: { email: 'and@example.com', username: 'android_user', password: 'password-1' } });
+  assert.equal(android.status, 200, JSON.stringify(android.data));
+  assert.equal((await call('POST', '/api/log', { body: { platform: 'web', message: 'boom', path: '/x' } })).status, 200);
+  delete env.RESEND_API_KEY; delete env.TURNSTILE_SECRET; delete env.__fetch;
 });

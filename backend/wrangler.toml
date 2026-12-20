@@ -18,3 +18,8 @@ CWA_OBS_DATASET = "O-A0001-001"
 # [[r2_buckets]]
 # binding = "IMAGES"
 # bucket_name = "yotaipei-images"
+
+# 使用者上傳圖片：Workers KV（免費方案可用；之後若開通 R2，改用上面的 r2_buckets 綁定 IMAGES 即可）
+[[kv_namespaces]]
+binding = "IMAGES_KV"
+id = "a798bd61bf344b899062ffa60886cf17"

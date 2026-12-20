@@ -34,6 +34,8 @@ export async function meta({ db, env }) {
       cwa: !!env.CWA_API_KEY,
       tdx: !!(env.TDX_CLIENT_ID && env.TDX_CLIENT_SECRET),
       metro: !!env.OPENFUN_TOKEN,
+      mail: !!(env.RESEND_API_KEY || env.EMAIL),
+      turnstileSiteKey: env.TURNSTILE_SECRET ? (env.TURNSTILE_SITE_KEY || '0x4AAAAAAAG4mHbLkzDfF_fed') : '',
     },
   };
 }
