@@ -30,7 +30,7 @@ export function json(data, status = 200, extra = {}) {
 export function errorResponse(err) {
   if (err instanceof HttpError) return json({ error: err.message, code: err.code }, err.status);
   console.error('[yotaipei] unhandled', err?.stack || err);
-  return json({ error: '伺服器發生錯誤，請稍後再試', code: 'server_error', detail: String(err?.message || err).slice(0, 300) }, 500);
+  return json({ error: '伺服器發生錯誤，請稍後再試', code: 'server_error' }, 500);
 }
 
 export async function readJson(request, maxBytes = 2_000_000) {

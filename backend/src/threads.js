@@ -281,6 +281,15 @@ export async function hideThread({ db, env, request, params }) {
 
 const b64ToBytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 
+/** 用檔頭判斷圖片格式；不是圖片回傳 null */
+export function sniffImage(b) {
+  if (b.length >= 8 && b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47) return 'image/png';
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length >= 6 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) return 'image/gif';
+  if (b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50) return 'image/webp';
+  return null;
+}
+
 export async function uploadImage({ db, env, request, url }) {
   const acc = await requireAccount(request, db, env);
   const body = await readJson(request, 8_000_000);
@@ -289,6 +298,11 @@ export async function uploadImage({ db, env, request, url }) {
   const mime = m[1] === 'image/jpg' ? 'image/jpeg' : m[1];
   const b64 = m[2].replace(/\s+/g, '');
   const size = Math.floor((b64.length * 3) / 4);
+  // 依檔案內容判斷真正格式，不只相信宣告的 MIME
+  const head = b64ToBytes(b64.slice(0, 24));
+  const real = sniffImage(head);
+  if (!real) throw bad('檔案不是有效的圖片');
+  if (real !== mime) throw bad('圖片格式和檔案內容不符');
   const useR2 = !!env.IMAGES;
   const useKv = !useR2 && !!env.IMAGES_KV;
   const maxBytes = useR2 || useKv ? 5_000_000 : 750_000;
@@ -323,5 +337,6 @@ export async function getImage({ db, env, params }) {
     if (!obj) throw notFound('找不到圖片');
     bytes = await obj.arrayBuffer();
   } else bytes = b64ToBytes(row.data_b64 || '');
-  return new Response(bytes, { headers: { 'content-type': row.mime, 'cache-control': 'public, max-age=31536000, immutable', 'access-control-allow-origin': '*' } });
+  const safe = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(row.mime) ? row.mime : 'application/octet-stream';
+  return new Response(bytes, { headers: { 'content-type': safe, 'cache-control': 'public, max-age=31536000, immutable', 'access-control-allow-origin': '*', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'", 'content-disposition': 'inline' } });
 }

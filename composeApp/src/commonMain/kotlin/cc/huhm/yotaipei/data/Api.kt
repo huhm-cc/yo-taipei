@@ -242,6 +242,7 @@ class Api(private val session: Session) {
     suspend fun myTickets() = send(HttpMethod.Get, "/api/support/mine", TicketList.serializer())
 
     // ---------------- 管理後台 ----------------
+    suspend fun adminAudit() = send(HttpMethod.Get, "/api/admin/audit", AuditList.serializer())
     suspend fun adminOverview() = send(HttpMethod.Get, "/api/admin/overview", AdminOverview.serializer())
     suspend fun adminThreads(filter: String, q: String?, before: Long? = null) =
         send(HttpMethod.Get, "/api/admin/threads", AdminThreadList.serializer(), mapOf("filter" to filter, "q" to q, "before" to before?.toString()))

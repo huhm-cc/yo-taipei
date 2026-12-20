@@ -133,7 +133,7 @@ const T = {};
 
 before(async () => {
   mock = await startMockTurso();
-  env = { TURSO_DATABASE_URL: mock.url, TURSO_AUTH_TOKEN: 'test', ADMIN_TOKEN: 'admin-secret', ADMIN_EMAILS: 'boss@example.com', TDX_CLIENT_ID: 'id', TDX_CLIENT_SECRET: 'secret' };
+  env = { NO_IP_LIMIT: '1', TURSO_DATABASE_URL: mock.url, TURSO_AUTH_TOKEN: 'test', ADMIN_TOKEN: 'admin-secret', ADMIN_EMAILS: 'boss@example.com', TDX_CLIENT_ID: 'id', TDX_CLIENT_SECRET: 'secret' };
   globalThis.fetch = fakeExternalFetch;
 });
 

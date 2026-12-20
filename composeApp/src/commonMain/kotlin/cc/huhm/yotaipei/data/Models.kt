@@ -783,3 +783,9 @@ data class UpNowAll(@SerialName("server_time") val serverTime: Long = 0, val cha
 
 @Serializable
 data class UpNowOne(@SerialName("server_time") val serverTime: Long = 0, val segment: UpSegment? = null, val next: UpSegment? = null)
+
+@Serializable
+data class AuditItem(val id: String = "", val action: String = "", val target: String? = null, val at: Long = 0, val username: String = "")
+
+@Serializable
+data class AuditList(val items: List<AuditItem> = emptyList())

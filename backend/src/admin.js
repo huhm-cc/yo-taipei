@@ -202,3 +202,11 @@ export async function listErrors({ db, env, request }) {
   const rows = await db.all('SELECT * FROM client_errors ORDER BY created_at DESC LIMIT 50');
   return { items: rows.map((r) => ({ id: r.id, platform: r.platform, version: r.version, path: r.path, message: r.message, createdAt: r.created_at })) };
 }
+
+/** 管理動作紀錄（最近 200 筆） */
+export async function listAudit({ db, env, request }) {
+  await requireAdmin(request, db, env);
+  const rows = await db.all(
+    `SELECT l.id, l.action, l.target, l.created_at, a.username FROM admin_log l LEFT JOIN accounts a ON a.id = l.account_id ORDER BY l.created_at DESC LIMIT 200`);
+  return { items: rows.map((r) => ({ id: r.id, action: r.action, target: r.target, at: r.created_at, username: r.username || '管理權杖' })) };
+}

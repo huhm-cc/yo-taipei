@@ -1,6 +1,7 @@
 // 遊台北 YoTaipei REST API 路由（Cloudflare Pages Functions 與本機測試共用）
 import { createDb } from './turso.js';
-import { CORS_HEADERS, errorResponse, json, notFound, DISTRICT_ZH } from './util.js';
+import { CORS_HEADERS, errorResponse, json, notFound, tooMany, uid, DISTRICT_ZH } from './util.js';
+import { currentAccount } from './auth.js';
 import * as auth from './auth.js';
 import * as places from './places.js';
 import * as threads from './threads.js';
@@ -85,6 +86,7 @@ const routes = [
   ['POST', '/api/admin/broadcast', admin.sendBroadcast],
   ['GET', '/api/admin/support', admin.listTickets],
   ['GET', '/api/admin/errors', admin.listErrors],
+  ['GET', '/api/admin/audit', admin.listAudit],
   ['POST', '/api/admin/support/:id', admin.answerTicket],
   ['GET', '/api/users', threads.searchUsers],
   ['GET', '/api/users/:username', threads.getProfile],
@@ -156,10 +158,25 @@ function match(method, pathname) {
  * @param {object} env
  * @param {{waitUntil?: (p: Promise<any>) => void, db?: any}} ctx
  */
+const ipHits = new Map();
+/** 每個 IP 每分鐘最多 240 次讀取、60 次寫入（同一個 Worker 實例內） */
+function ipLimit(request, write) {
+  const ip = request.headers.get('cf-connecting-ip');
+  if (!ip) return;
+  const key = `${write ? 'w' : 'r'}:${ip}`;
+  const t = Date.now();
+  let e = ipHits.get(key);
+  if (!e || t - e.start > 60_000) { e = { start: t, n: 0 }; ipHits.set(key, e); }
+  e.n++;
+  if (ipHits.size > 20_000) ipHits.clear();
+  if (e.n > (write ? 60 : 240)) throw tooMany('請求太頻繁，請稍等一下再試');
+}
+
 export async function handleApi(request, env, ctx = {}) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS_HEADERS });
   const url = new URL(request.url);
   try {
+    if (!url.pathname.startsWith('/api/tiles/') && !url.pathname.startsWith('/api/uploads/')) if (!env.NO_IP_LIMIT) ipLimit(request, request.method !== 'GET');
     const { route, params, methodMismatch } = match(request.method, url.pathname);
     if (!route) {
       if (methodMismatch) return json({ error: '不支援的 HTTP 方法', code: 'method_not_allowed' }, 405);
@@ -168,6 +185,14 @@ export async function handleApi(request, env, ctx = {}) {
     const db = ctx.db || createDb(env);
     const waitUntil = ctx.waitUntil ? (p) => ctx.waitUntil(p) : (p) => { p?.catch?.(() => {}); };
     const result = await route.handler({ request, env, db, url, params, waitUntil });
+    // 管理動作留紀錄（誰、什麼時候、對哪個對象做了什麼）
+    if (request.method !== 'GET' && /^\/api\/admin\//.test(url.pathname)) {
+      waitUntil((async () => {
+        const acc = await currentAccount(request, db, env).catch(() => null);
+        await db.execute('INSERT INTO admin_log (id, account_id, action, target, created_at) VALUES (?, ?, ?, ?, ?)',
+          [uid('al'), acc?.id || 'token', `${request.method} ${url.pathname.replace(/\/[^/]+$/, '/:id')}`, params.id || null, Date.now()]);
+      })().catch(() => {}));
+    }
     if (result instanceof Response) return result;
     // 公開讀取的資料可以給瀏覽器短暫快取
     const cacheable = request.method === 'GET' && /^\/api\/(meta|magazine|themes|night-markets$|sos|shopping|transit\/lines)/.test(url.pathname);

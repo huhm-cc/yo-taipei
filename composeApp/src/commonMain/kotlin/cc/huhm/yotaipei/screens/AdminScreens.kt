@@ -51,7 +51,7 @@ import cc.huhm.yotaipei.ui.Yo
 import cc.huhm.yotaipei.ui.YoCard
 import kotlinx.coroutines.delay
 
-private val SECTIONS = listOf("overview", "reports", "threads", "users", "broadcast", "support")
+private val SECTIONS = listOf("overview", "reports", "threads", "users", "broadcast", "support", "audit")
 
 @Composable
 fun AdminScreen(app: AppState, section: String) {
@@ -67,7 +67,7 @@ fun AdminScreen(app: AppState, section: String) {
         ChipRow(Modifier.padding(vertical = 8.dp)) {
             listOf(
                 "overview" to t("總覽", "Overview"), "reports" to t("檢舉", "Reports"), "threads" to t("串文", "Threads"),
-                "users" to t("會員", "Members"), "broadcast" to t("公告推播", "Announce"), "support" to t("客服", "Support"),
+                "users" to t("會員", "Members"), "broadcast" to t("公告推播", "Announce"), "support" to t("客服", "Support"), "audit" to t("管理紀錄", "Audit log"),
             ).forEach { (id, label) -> Chip(label, current == id, { go(id) }) }
         }
         when (current) {
@@ -76,6 +76,7 @@ fun AdminScreen(app: AppState, section: String) {
             "users" -> AdminUsers(app)
             "broadcast" -> AdminBroadcast(app)
             "support" -> AdminSupport(app)
+            "audit" -> AdminAudit(app)
             else -> AdminOverviewPane(app, go)
         }
     }
@@ -337,6 +338,27 @@ private fun TicketCard(app: AppState, tk: SupportTicket, onDone: () -> Unit) {
             PrimaryButton(t("回覆並結案", "Reply & close"), { app.act { app.api.adminAnswerTicket(tk.id, reply.trim().ifEmpty { null }, "closed"); onDone() } }, Modifier.weight(1f), enabled = reply.isNotBlank())
             if (tk.status == "open") SecondaryButton(t("直接結案", "Close"), { app.act { app.api.adminAnswerTicket(tk.id, null, "closed"); onDone() } }, Modifier.weight(1f))
             else SecondaryButton(t("重新開啟", "Reopen"), { app.act { app.api.adminAnswerTicket(tk.id, null, "open"); onDone() } }, Modifier.weight(1f))
+        }
+    }
+}
+
+
+/** 管理動作紀錄：誰在什麼時候做了什麼 */
+@Composable
+private fun AdminAudit(app: AppState) {
+    val c = Yo.colors
+    val h = rememberLoad(app, "audit") { app.api.adminAudit() }
+    Loaded(h) { d: cc.huhm.yotaipei.data.AuditList ->
+        if (d.items.isEmpty()) cc.huhm.yotaipei.ui.EmptyState(t("還沒有管理紀錄", "No admin actions yet"))
+        else androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize()) {
+            items(d.items.size) { i ->
+                val r = d.items[i]
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text("@${r.username} · ${cc.huhm.yotaipei.relativeTime(r.at, cc.huhm.yotaipei.lang())}", style = Yo.type.label, color = c.textMuted)
+                    Text(r.action + (r.target?.let { " → $it" } ?: ""), style = Yo.type.small, color = c.text)
+                }
+                cc.huhm.yotaipei.ui.Hairline(Modifier.padding(start = 16.dp))
+            }
         }
     }
 }

@@ -359,3 +359,13 @@ CREATE TABLE IF NOT EXISTS shop_cells (
 UPDATE accounts SET official = 1, verified = 1 WHERE username IN ('yo.taipei', 'founder') AND official = 0;
 -- @founder 也是管理員
 UPDATE accounts SET is_admin = 1 WHERE username = 'founder' AND is_admin = 0;
+
+-- 管理動作紀錄
+CREATE TABLE IF NOT EXISTS admin_log (
+  id          TEXT PRIMARY KEY,
+  account_id  TEXT,
+  action      TEXT NOT NULL,
+  target      TEXT,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_admin_log_time ON admin_log(created_at);
