@@ -123,9 +123,13 @@ function nominatimToShop(x, t) {
   return row;
 }
 
-export async function searchShopRows(db, q, limit = 40) {
+export async function searchShopRows(db, q, limit = 40, near = null) {
   const s = String(q || '').trim().slice(0, 60);
   if (!s) return [];
+  if (near && Number.isFinite(near.lat) && Number.isFinite(near.lng)) {
+    return db.all('SELECT * FROM shops WHERE name LIKE ? OR name_en LIKE ? OR type_label = ? ORDER BY (lat - ?) * (lat - ?) + (lng - ?) * (lng - ?) LIMIT ?',
+      [`%${s}%`, `%${s}%`, s, near.lat, near.lat, near.lng, near.lng, limit]);
+  }
   return db.all('SELECT * FROM shops WHERE name LIKE ? OR name_en LIKE ? OR type_label = ? LIMIT ?', [`%${s}%`, `%${s}%`, s, limit]);
 }
 
@@ -137,7 +141,8 @@ export async function search({ db, env, url, request }) {
   const lng = num(url.searchParams.get('lng'));
   const t = now();
   const places = (await loadPlaces(db)).filter((p) => norm(p.name).includes(norm(q)) || norm(p.name_en).includes(norm(q)));
-  let shops = await searchShopRows(db, q, 80);
+  let shops = await searchShopRows(db, q, 80, lat !== null && lng !== null ? { lat, lng } : null);
+  let extErr;
   let external = 0;
   if (places.length + shops.length < 8) {
     // 資料庫不夠多：問 Nominatim，限定大台北範圍
@@ -152,13 +157,13 @@ export async function search({ db, env, url, request }) {
         const ids = new Set(shops.map((s) => s.id));
         shops = shops.concat(rows.filter((r) => !ids.has(r.id)).map((r) => ({ ...r, created_at: t })));
       }
-    } catch { /* 外部服務失敗就只回資料庫結果 */ }
+    } catch (e) { extErr = e.message; /* 外部服務失敗就只回資料庫結果 */ }
   }
   const stations = await stationsFor(env);
   let rows = mergeRows(places, shops).map((r) => ({ r, d: lat !== null ? distanceM(lat, lng, r.lat, r.lng) : null }));
   const exact = (r) => (norm(r.name) === norm(q) ? 0 : norm(r.name).startsWith(norm(q)) ? 1 : 2);
   rows.sort((a, b) => exact(a.r) - exact(b.r) || (a.d ?? 1e9) - (b.d ?? 1e9));
-  return { items: rows.slice(0, 60).map(({ r }) => mapPlace(r, { stations, lat: lat ?? NaN, lng, t })), external };
+  return { items: rows.slice(0, 60).map(({ r }) => mapPlace(r, { stations, lat: lat ?? NaN, lng, t })), external, externalError: extErr };
 }
 
 // ---------- 貼上地圖連結 ----------

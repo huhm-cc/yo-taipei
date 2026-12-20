@@ -160,7 +160,15 @@ export async function planRoute({ env, url }) {
   const depart = taipeiTime(Math.ceil(departMs / 120_000) * 120_000);
   const key = `route:${from.lat.toFixed(4)},${from.lng.toFixed(4)}>${to.lat.toFixed(4)},${to.lng.toFixed(4)}@${depart}`;
   const raw = await edgeCached(key, 240, () => maas(env, { from, to, depart }));
-  const routes = (raw?.data?.routes || raw?.routes || []).map((r) => mapRoute(r, { fromName, toName })).filter((r) => r.steps.length);
+  const seen = new Set();
+  const routes = (raw?.data?.routes || raw?.routes || []).map((r) => mapRoute(r, { fromName, toName })).filter((r) => {
+    if (!r.steps.length) return false;
+    // 只差在終點站方向（例如往北投／往淡水）的視為同一種走法
+    const key = r.steps.map((s) => `${s.kind}:${s.line || ''}:${s.from.name || ''}>${s.to.name || ''}`).join('|');
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
   if (!routes.length) throw new HttpError(404, '找不到大眾運輸路線，可能太近或太遠了', 'no_route');
   return { from: { ...from, name: fromName }, to: { ...to, name: toName }, depart: depart.slice(11, 16), routes };
 }
