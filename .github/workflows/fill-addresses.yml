@@ -34,3 +34,10 @@ jobs:
           SKIP_POINTS: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_points || (github.event_name == 'schedule' && '1') || '0' }}
           MAX_REVERSE: '2700'
         run: cd backend && node scripts/fill-addresses.mjs
+      - name: Look up house numbers on the web (free sources)
+        continue-on-error: true
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          MAX_WEB: '300'
+        run: cd backend && node scripts/web-addresses.mjs

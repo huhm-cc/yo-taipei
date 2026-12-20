@@ -5,6 +5,7 @@ import { createDb } from '../src/turso.js';
 import { overpass, elementToShop } from '../src/osm-poi.js';
 import { DEFAULT_MODEL } from '../src/ai.js';
 import { DISTRICT_BY_ZH } from '../src/util.js';
+import { lookupAddress } from '../src/web-address.js';
 
 const env = process.env;
 const db = createDb({ TURSO_DATABASE_URL: env.TURSO_DATABASE_URL, TURSO_AUTH_TOKEN: env.TURSO_AUTH_TOKEN });
@@ -106,6 +107,12 @@ for (const s of picks) {
     const rv = await reverse(row.lat, row.lng);
     if (rv.address) row.address = rv.address;
     if (!row.district_id && rv.district) row.district_id = DISTRICT_BY_ZH[rv.district] || null;
+  }
+  // 沒有門牌就上網查（官網、Wikidata、搜尋結果）
+  if (!row.address || !/號/.test(row.address)) {
+    const dz = Object.entries(DISTRICT_BY_ZH).find(([, v]) => v === row.district_id)?.[0] || /(.{1,3}區)/.exec(row.address || '')?.[1];
+    const hit = await lookupAddress({ name: row.name, website: row.website, wikidata: tags.wikidata, hint: { district: dz } });
+    if (hit) row.address = hit.address;
   }
   const wd = await wikidata(tags.wikidata);
   const wp = await wikiSummary(tags.wikipedia);
