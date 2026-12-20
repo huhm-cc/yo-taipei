@@ -100,9 +100,18 @@ fun ScrollPage(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
     )
 }
 
-fun mapUrl(lat: Double?, lng: Double?, name: String): String =
-    if (lat != null && lng != null) "https://www.google.com/maps/search/?api=1&query=$lat,$lng"
-    else "https://www.google.com/maps/search/?api=1&query=" + name.encodeQuery()
+/**
+ * 地圖連結一律用「店名＋地址」搜尋，讓 Google 地圖直接打開那個真實地點（營業時間、評論、導航），
+ * 而不是丟一個座標點。只有完全沒有名稱時才退回座標。
+ */
+fun mapUrl(lat: Double?, lng: Double?, name: String): String {
+    val text = name.trim().replace(Regex("\\s+"), " ")
+    if (text.isEmpty()) {
+        return if (lat != null && lng != null) "https://www.google.com/maps/search/?api=1&query=$lat,$lng" else "https://www.google.com/maps"
+    }
+    val q = if (text.contains("台北") || text.contains("臺北") || text.contains("Taipei", ignoreCase = true)) text else "$text 台北"
+    return "https://www.google.com/maps/search/?api=1&query=" + q.encodeQuery()
+}
 
 fun openMap(lat: Double?, lng: Double?, name: String) = openExternalUrl(mapUrl(lat, lng, name))
 

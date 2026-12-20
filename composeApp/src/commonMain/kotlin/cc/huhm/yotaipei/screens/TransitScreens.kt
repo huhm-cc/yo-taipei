@@ -257,7 +257,7 @@ private fun BikePane(app: AppState) {
                         ListRow(
                             l.pick(s.nameZh, s.nameEn),
                             subtitle = listOfNotNull(s.addressZh.takeIf { l == Lang.ZH }, distanceText(s.distanceM, l)).joinToString(" · "),
-                            onClick = { openMap(s.lat, s.lng, s.nameZh) },
+                            onClick = { openMap(s.lat, s.lng, (if (s.nameZh.contains("YouBike", true)) s.nameZh else "YouBike " + s.nameZh) + " " + s.addressZh) },
                             trailing = {
                                 Column(horizontalAlignment = Alignment.End) {
                                     Text(t("可借 ${s.rent}", "Bikes ${s.rent}"), style = Yo.type.bodyStrong, color = if (s.rent == 0) c.bad else c.text)

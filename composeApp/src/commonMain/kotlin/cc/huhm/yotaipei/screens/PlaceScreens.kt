@@ -112,7 +112,7 @@ fun PlaceDetailScreen(app: AppState, id: String) {
                     }
                 }, icon = Icons.Outlined.Place)
                 SecondaryButton(t("地圖", "Map"), { openMap(p.lat, p.lng, p.name + " " + (p.address ?: "")) }, icon = Icons.Outlined.Map)
-                SecondaryButton(t("分享", "Share"), { shareText("${p.name}\n${p.address ?: ""}\n${mapUrl(p.lat, p.lng, p.name)}") }, icon = Icons.Outlined.Share)
+                SecondaryButton(t("分享", "Share"), { shareText("${p.name}\n${p.address ?: ""}\n${mapUrl(p.lat, p.lng, p.name + " " + (p.address ?: ""))}") }, icon = Icons.Outlined.Share)
             }
             val desc = l.pick(p.descZh, p.descEn)
             val spokenName = placeName(p)
