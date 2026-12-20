@@ -82,6 +82,19 @@ data class ChangeEntry(val version: String, val date: String, val titleZh: Strin
 
 val CHANGELOG = listOf(
     ChangeEntry(
+        "2.4", "2026-12-20", "下載頁與捷運即時資料", "Download page and live metro data",
+        listOf(
+            "新增 /download 下載頁：Android APK、iPhone 與電腦安裝方式，Android 會提示是否有新版",
+            "新增 /metro 捷運即時：全線到站倒數、板南線／文湖線／其他路線車廂擁擠度（會提示哪節比較空）、捷運遺失物查詢",
+            "資料來源：臺北捷運公司，經歐噴資料庫轉接",
+        ),
+        listOf(
+            "New /download page with the Android APK and install steps for iPhone and desktop; Android shows when an update is available",
+            "New /metro page: system-wide arrivals, car crowding for Bannan, Wenhu and other lines (with the emptiest car), and lost items",
+            "Data from Taipei Metro via OpenFun",
+        ),
+    ),
+    ChangeEntry(
         "2.3", "2026-12-20", "正式網域與搜尋", "New domain and search",
         listOf(
             "正式網址改為 yotp.huhm.cc，舊網址會自動轉過來",
@@ -219,6 +232,8 @@ fun AboutScreen(app: AppState) {
             SecondaryButton(t("開啟網頁版", "Open the web version"), { openExternalUrl("https://yotp.huhm.cc") }, Modifier.fillMaxWidth())
         }
         Column {
+            ListRow(t("下載 App", "Get the app"), onClick = { app.openOrPublic("/download") })
+            Hairline()
             ListRow(t("更新紀錄", "Changelog"), subtitle = "v${CHANGELOG.first().version}", onClick = { app.openOrPublic("/changelog") })
             Hairline()
             ListRow(t("客服中心", "Support"), onClick = { app.openOrPublic("/support") })
@@ -255,6 +270,7 @@ fun PublicShell(app: AppState, path: String, onClose: () -> Unit, onOpen: (Strin
             Text(
                 when (path) {
                     "/about" -> t("關於遊台北", "About")
+                    "/download" -> t("下載 App", "Get the app")
                     "/changelog" -> t("更新紀錄", "Changelog")
                     "/support" -> t("客服中心", "Support")
                     "/privacy" -> t("隱私權政策", "Privacy policy")
@@ -268,6 +284,7 @@ fun PublicShell(app: AppState, path: String, onClose: () -> Unit, onOpen: (Strin
             Box(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
                 when (path) {
                     "/about" -> AboutScreen(app)
+                    "/download" -> DownloadScreen(app)
                     "/changelog" -> ChangelogScreen()
                     "/support" -> SupportScreen(app)
                     "/privacy" -> LegalScreen(true)

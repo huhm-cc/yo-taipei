@@ -45,6 +45,8 @@ scripts/         fetch-fonts.py：CI 下載並子集化思源黑體（網頁版�
 1. `web-deploy.yml`：跑後端測試、建置 Wasm、套用 Turso schema（資料變動時重新匯入店家）、部署 Pages 與 Cron Worker
 2. `android-apk.yml`：建置簽章 APK 並發布到 GitHub Releases
 
+選用：`OPENFUN_TOKEN`（歐噴資料庫 https://data.openfun.tw/user 免費申請，啟用 /metro 捷運全線到站、車廂擁擠度、遺失物）。
+
 需要的 GitHub Secrets：`CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`、`TURSO_DATABASE_URL`、`TURSO_AUTH_TOKEN`、`ADMIN_TOKEN`、`CWA_API_KEY`、`TDX_CLIENT_ID`、`TDX_CLIENT_SECRET`、`NVIDIA_API_KEY`。
 
 官方帳號：在 Repository variables 設 `OFFICIAL_EMAILS`（官方信箱），只有這個 Email 能註冊使用者名稱 `yo.taipei`，註冊後自動有藍勾勾與管理員權限；其他人不能註冊 `yo.taipei` 或相似名稱。

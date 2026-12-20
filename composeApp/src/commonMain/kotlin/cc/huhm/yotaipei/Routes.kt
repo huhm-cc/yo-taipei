@@ -16,7 +16,7 @@ data class RouteTarget(val tab: Tab, val route: Route? = null, val explore: Expl
 
 object Routes {
     /** 不用登入也能看的頁面 */
-    val PUBLIC = setOf("/about", "/changelog", "/support", "/privacy", "/terms", "/signin", "/signup")
+    val PUBLIC = setOf("/download", "/about", "/changelog", "/support", "/privacy", "/terms", "/signin", "/signup")
 
     private val FACILITIES = setOf("toilet", "water", "nursing", "elevator", "locker", "pharmacy", "hospital", "police")
 
@@ -86,6 +86,8 @@ object Routes {
             "privacy" -> RouteTarget(Tab.Me, Route.Legal(true))
             "terms" -> RouteTarget(Tab.Me, Route.Legal(false))
             "about" -> RouteTarget(Tab.Me, Route.About)
+            "download" -> RouteTarget(Tab.Me, Route.Download)
+            "metro" -> RouteTarget(Tab.Transit, Route.Metro(b ?: "arrivals"))
             "changelog" -> RouteTarget(Tab.Me, Route.Changelog)
             "support" -> RouteTarget(Tab.Me, Route.Support)
             "notifications" -> RouteTarget(Tab.Me, Route.Notifications)
@@ -143,6 +145,8 @@ object Routes {
         Route.MyAds -> "/ads/mine"
         Route.AdAdmin -> "/ads/review"
         Route.About -> "/about"
+        Route.Download -> "/download"
+        is Route.Metro -> if (route.tab == "arrivals") "/metro" else "/metro/${route.tab}"
         Route.Changelog -> "/changelog"
         Route.Support -> "/support"
         Route.Notifications -> "/notifications"

@@ -120,6 +120,8 @@ fun MeScreen(app: AppState) {
         Hairline(Modifier.padding(start = 16.dp))
         ListRow(t("客服中心", "Support"), onClick = { app.navigate(Route.Support) })
         Hairline(Modifier.padding(start = 16.dp))
+        ListRow(t("下載 App", "Get the app"), onClick = { app.navigate(Route.Download) })
+        Hairline(Modifier.padding(start = 16.dp))
         ListRow(t("關於遊台北", "About YoTaipei"), onClick = { app.navigate(Route.About) })
         Hairline(Modifier.padding(start = 16.dp))
         ListRow(t("更新紀錄", "Changelog"), subtitle = "v${CHANGELOG.first().version}", onClick = { app.navigate(Route.Changelog) })

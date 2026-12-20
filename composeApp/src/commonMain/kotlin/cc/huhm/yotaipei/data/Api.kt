@@ -133,6 +133,11 @@ class Api(private val session: Session) {
     suspend fun deleteAccount(password: String) = send(HttpMethod.Post, "/api/me/delete", OkResponse.serializer(), body = obj("password" to password))
 
     // ---------------- 基本資料 ----------------
+    suspend fun metroArrivals(station: String?) = send(HttpMethod.Get, "/api/metro/arrivals", MetroArrivals.serializer(), mapOf("station" to station))
+    suspend fun metroCrowding(line: String) = send(HttpMethod.Get, "/api/metro/crowding", MetroCrowding.serializer(), mapOf("line" to line))
+    suspend fun metroLostItems(q: String?) = send(HttpMethod.Get, "/api/metro/lost-items", LostItems.serializer(), mapOf("q" to q))
+    suspend fun appLatest() = send(HttpMethod.Get, "/api/app/latest", AppRelease.serializer())
+
     suspend fun meta() = send(HttpMethod.Get, "/api/meta", Meta.serializer())
     suspend fun weather() = send(HttpMethod.Get, "/api/weather", WeatherResponse.serializer())
 

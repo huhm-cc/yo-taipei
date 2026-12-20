@@ -1,5 +1,6 @@
 // 指南類 API：meta、天氣、城市誌、夜市、求助、退稅與伴手禮、出境規劃、人潮、旅程卡片
 import { bad, notFound, now, readJson, uid, DISTRICT_IDS } from './util.js';
+import { HttpError as _HE } from './util.js';
 import { requireAccount } from './auth.js';
 import { syncWeather } from './cwa.js';
 import { mapWeather } from './mappers.js';
@@ -32,6 +33,7 @@ export async function meta({ db, env }) {
       aiModel: env.NVIDIA_MODEL || DEFAULT_MODEL,
       cwa: !!env.CWA_API_KEY,
       tdx: !!(env.TDX_CLIENT_ID && env.TDX_CLIENT_SECRET),
+      metro: !!env.OPENFUN_TOKEN,
     },
   };
 }
@@ -337,3 +339,25 @@ const pad2 = (n) => String(n).padStart(2, '0');
 
 export const DISTRICTS = DISTRICT_IDS;
 export { isOpenAt };
+
+// ---------------- 下載頁：最新 APK（GitHub Releases，快取 10 分鐘） ----------------
+let releaseMemo = null;
+export async function appLatest({ env }) {
+  if (releaseMemo && releaseMemo.exp > Date.now()) return releaseMemo.val;
+  const res = await (env.__fetch || fetch)('https://api.github.com/repos/huhm-cc/yo-taipei/releases/latest', {
+    headers: { 'User-Agent': 'yotaipei', Accept: 'application/vnd.github+json' },
+  });
+  if (!res.ok) throw new _HE(502, '暫時無法取得最新版本', 'upstream');
+  const r = await res.json();
+  const apk = (r.assets || []).find((a) => /\.apk$/i.test(a.name));
+  const val = {
+    version: String(r.tag_name || '').replace(/^v/, ''),
+    publishedAt: r.published_at ? Date.parse(r.published_at) : 0,
+    apkUrl: apk?.browser_download_url || null,
+    apkSize: apk?.size || 0,
+    downloads: apk?.download_count || 0,
+    releaseUrl: r.html_url || 'https://github.com/huhm-cc/yo-taipei/releases',
+  };
+  releaseMemo = { val, exp: Date.now() + 600_000 };
+  return val;
+}

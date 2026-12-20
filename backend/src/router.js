@@ -9,6 +9,7 @@ import * as ads from './ads.js';
 import * as guide from './guide-routes.js';
 import * as push from './push.js';
 import * as admin from './admin.js';
+import * as metro from './metro.js';
 import { listFacilities } from './facilities.js';
 import { getMetro, getBusEta, getYouBike, getLines, getStationBoard, findFlight } from './transit.js';
 
@@ -57,6 +58,11 @@ const routes = [
   ['POST', '/api/threads/:id/repost', threads.toggleRepost],
   ['POST', '/api/admin/threads/:id/hide', threads.hideThread],
   ['POST', '/api/threads/:id/report', threads.reportThread],
+
+  ['GET', '/api/app/latest', guide.appLatest],
+  ['GET', '/api/metro/arrivals', metro.arrivals],
+  ['GET', '/api/metro/crowding', metro.crowding],
+  ['GET', '/api/metro/lost-items', metro.lostItems],
 
   ['GET', '/api/push/key', push.pushKey],
   ['POST', '/api/push/subscribe', push.subscribe],

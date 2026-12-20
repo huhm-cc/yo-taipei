@@ -684,3 +684,40 @@ test('seo: per-url titles, place structured data, sitemap, robots', async () => 
   assert.ok((map.match(/<url>/g) || []).length > 500);
   assert.match(robots(), /Sitemap: https:\/\/yotp\.huhm\.cc\/sitemap\.xml/);
 });
+
+import { mapArrival, mapCrowd, firstArray, countdownSeconds } from '../src/metro.js';
+
+test('metro (openfun): tolerant parsing, missing token, download latest', async () => {
+  assert.equal(countdownSeconds('02:30'), 150);
+  assert.equal(countdownSeconds('列車進站'), 0);
+  assert.equal(countdownSeconds('3分20秒'), 200);
+  const arr = firstArray({ ok: true, data: { items: [{ StationName: '忠孝復興站', DestinationName: '南港展覽館站', CountDown: '01:10' }] } });
+  assert.equal(mapArrival(arr[0]).seconds, 70);
+  assert.deepEqual(mapCrowd({ TrainNumber: '123', Car1: '1', Car2: '3', Car3: 2 }).cars, [1, 3, 2]);
+  delete env.OPENFUN_TOKEN;
+  assert.equal((await call('GET', '/api/metro/arrivals')).status, 503);
+  env.OPENFUN_TOKEN = 'test-token';
+  env.__fetch = async (u, init) => {
+    if (String(u).includes('/trains/arrival')) {
+      assert.equal(init.headers.Authorization, 'Bearer test-token');
+      return Response.json({ data: [
+        { StationName: '台北車站', DestinationName: '頂埔', CountDown: '02:00' },
+        { StationName: '台北車站', DestinationName: '南港展覽館', CountDown: '列車進站' },
+        { StationName: '西門', DestinationName: '頂埔', CountDown: '01:00' },
+      ] });
+    }
+    if (String(u).includes('/car-weight/bannan')) return Response.json([{ TrainNumber: '101', StationName: '市政府', Car1: 1, Car2: 2, Car3: 4, Car4: 1, Car5: 1, Car6: 2 }]);
+    if (String(u).includes('releases/latest')) return Response.json({ tag_name: 'v2.3.9', html_url: 'https://x', assets: [{ name: 'YoTaipei-v2.3.9.apk', browser_download_url: 'https://x/a.apk', size: 9_000_000 }] });
+    return new Response('nope', { status: 404 });
+  };
+  const a = await call('GET', '/api/metro/arrivals?station=台北車站');
+  assert.equal(a.data.items.length, 2);
+  assert.equal(a.data.items[0].destination, '南港展覽館');
+  const c = await call('GET', '/api/metro/crowding?line=bannan');
+  assert.equal(c.data.items[0].cars.length, 6);
+  assert.equal((await call('GET', '/api/metro/crowding?line=xx')).status, 400);
+  const d = await call('GET', '/api/app/latest');
+  assert.equal(d.data.version, '2.3.9');
+  delete env.__fetch;
+  delete env.OPENFUN_TOKEN;
+});

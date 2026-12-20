@@ -39,6 +39,8 @@ const STATIC = {
   '/departure': ['出境規劃', '依航班時間倒推何時出發，含市區預辦登機與行李限制。'],
   '/wheel': ['台北美食轉盤', '不知道吃什麼？轉一下，從附近的店家幫你決定。'],
   '/gacha': ['台北景點抽卡', '抽一張台北的店家或景點卡。'],
+  '/download': ['下載遊台北 App', '免費下載遊台北 Android APK，或把網頁版加到主畫面。台北店家、捷運到站、公廁與求助資訊一次帶著走。'],
+  '/metro': ['台北捷運即時資訊', '全線列車到站倒數、板南線與文湖線車廂擁擠度、捷運遺失物查詢。'],
   '/about': ['關於遊台北', '遊台北是給在台北生活和旅行的人的 App，網頁版和 Android 版都免費。'],
   '/changelog': ['遊台北更新紀錄', '遊台北各版本的新功能與修正。'],
   '/support': ['遊台北客服中心', '常見問題與聯絡遊台北團隊。'],
@@ -189,7 +191,7 @@ export function injectSeo(html, seo, url) {
 export async function sitemap(db) {
   const urls = [
     '/', '/explore', '/threads', '/transit', '/essentials', '/rain', '/themes', '/magazine', '/night-markets', '/sos', '/help-card',
-    '/tax-refund', '/departure', '/wheel', '/gacha', '/about', '/changelog', '/support', '/privacy', '/terms',
+    '/tax-refund', '/departure', '/wheel', '/gacha', '/download', '/metro', '/about', '/changelog', '/support', '/privacy', '/terms',
     ...FACILITY_TYPES.map((f) => `/${f}`),
     ...MAGAZINE.map((a) => `/magazine/${a.id}`),
     ...NIGHT_MARKETS.map((m) => `/night-markets/${m.id}`),

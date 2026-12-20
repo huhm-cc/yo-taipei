@@ -1,5 +1,6 @@
 package cc.huhm.yotaipei.screens
 
+import androidx.compose.material.icons.outlined.Train
 import cc.huhm.yotaipei.ui.PixelSmall
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -80,6 +81,8 @@ fun TransitScreen(app: AppState) {
             SecondaryButton(t("下車提醒", "Stop alarm"), { app.navigate(Route.Alarm) }, Modifier.weight(1f), icon = Icons.Outlined.NotificationsActive)
             SecondaryButton(t("出境規劃", "To the airport"), { app.navigate(Route.Departure) }, Modifier.weight(1f), icon = Icons.Outlined.Flight)
         }
+        Spacer(Modifier.height(8.dp))
+        SecondaryButton(t("全線到站・車廂擁擠度・遺失物", "Live arrivals, car crowding, lost items"), { app.navigate(Route.Metro()) }, Modifier.padding(horizontal = 16.dp).fillMaxWidth(), icon = Icons.Outlined.Train)
         Spacer(Modifier.height(8.dp))
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (mode) {

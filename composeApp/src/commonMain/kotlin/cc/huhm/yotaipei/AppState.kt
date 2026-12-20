@@ -49,6 +49,8 @@ sealed class Route {
     data object MyAds : Route()
     data object AdAdmin : Route()
     data object About : Route()
+    data object Download : Route()
+    data class Metro(val tab: String = "arrivals") : Route()
     data object Changelog : Route()
     data object Support : Route()
     data object Notifications : Route()

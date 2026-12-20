@@ -56,7 +56,7 @@ data class AreaRef(val id: String, val nameZh: String, val nameEn: String)
 data class ThemeRef(val id: String, val titleZh: String, val titleEn: String, val count: Int = 0)
 
 @Serializable
-data class Features(val ai: Boolean = false, val aiModel: String = "", val cwa: Boolean = false, val tdx: Boolean = false)
+data class Features(val ai: Boolean = false, val aiModel: String = "", val cwa: Boolean = false, val tdx: Boolean = false, val metro: Boolean = false)
 
 @Serializable
 data class Meta(
@@ -681,3 +681,26 @@ data class TicketList(val items: List<SupportTicket> = emptyList())
 
 @Serializable
 data class TicketCreated(val ok: Boolean = true, val id: String = "")
+
+// ---------------- 台北捷運即時（歐噴） ----------------
+@Serializable
+data class MetroArrival(val station: String = "", val stationId: String? = null, val destination: String = "", val countdown: String = "", val seconds: Int? = null, val updatedAt: String? = null)
+
+@Serializable
+data class MetroArrivals(val source: String = "", val items: List<MetroArrival> = emptyList())
+
+@Serializable
+data class MetroCrowd(val train: String = "", val station: String = "", val direction: String = "", val cars: List<Double> = emptyList(), val updatedAt: String? = null)
+
+@Serializable
+data class MetroCrowding(val source: String = "", val line: String = "", val items: List<MetroCrowd> = emptyList())
+
+@Serializable
+data class LostItem(val name: String = "", val station: String = "", val date: String = "", val note: String = "")
+
+@Serializable
+data class LostItems(val source: String = "", val items: List<LostItem> = emptyList())
+
+// ---------------- 下載 ----------------
+@Serializable
+data class AppRelease(val version: String = "", val publishedAt: Long = 0, val apkUrl: String? = null, val apkSize: Long = 0, val downloads: Int = 0, val releaseUrl: String = "")
