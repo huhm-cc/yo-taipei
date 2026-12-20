@@ -51,6 +51,22 @@ function nearestStation(r, stations) {
   return best && best.distanceM <= 1500 ? best : null;
 }
 
+/** 整理地址：去掉郵遞區號、重複的縣市區名 */
+export function cleanAddress(a) {
+  if (!a) return null;
+  let s = String(a).replace(/\s+/g, '').replace(/^(\d{3,6})/, '').replace(/(市|縣)(\d{3,6})/g, '$1');
+  s = s.replace(/\d{3,6}(?=[臺台新桃基][北竹園隆])/g, '');
+  const m = /^([臺台].{1,2}[市縣])?(.{1,3}區)?/.exec(s);
+  const head = m ? m[0] : '';
+  if (head) {
+    const rest = s.slice(head.length);
+    const city = (m[1] || '').replace('台', '臺');
+    const i = rest.replace(/台/g, '臺').indexOf(city);
+    if (city && i >= 0 && i < 6) s = rest.slice(i);
+  }
+  return s || null;
+}
+
 export function mapPlace(r, { stations, lat, lng, t = now(), summary } = {}) {
   let info = {};
   try { info = JSON.parse(r.info_json || '{}'); } catch { /* ignore */ }
@@ -65,7 +81,7 @@ export function mapPlace(r, { stations, lat, lng, t = now(), summary } = {}) {
     category: r.category,
     grp: r.grp,
     districtId: r.district_id || null,
-    address: r.address || null,
+    address: cleanAddress(r.address),
     phone: r.phone || null,
     hours: r.hours || null,
     website: r.website || null,
