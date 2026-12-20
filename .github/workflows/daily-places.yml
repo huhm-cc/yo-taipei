@@ -1,0 +1,30 @@
+# 每天新增 5 個地點到 Turso（只寫資料庫，不會打包 APK 或部署網站）
+name: Daily new places
+
+on:
+  schedule:
+    - cron: '7 20 * * *'   # 每天台北時間 04:07
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: daily-places
+  cancel-in-progress: false
+
+jobs:
+  add:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Add 5 places
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: cd backend && node scripts/daily-places.mjs
