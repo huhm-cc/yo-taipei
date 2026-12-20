@@ -5,7 +5,7 @@ import { createDb } from '../src/turso.js';
 import { overpass, elementToShop } from '../src/osm-poi.js';
 import { DEFAULT_MODEL } from '../src/ai.js';
 import { DISTRICT_BY_ZH } from '../src/util.js';
-import { lookupAddress } from '../src/web-address.js';
+import { lookupAddress, looksClosed } from '../src/web-address.js';
 
 const env = process.env;
 const db = createDb({ TURSO_DATABASE_URL: env.TURSO_DATABASE_URL, TURSO_AUTH_TOKEN: env.TURSO_AUTH_TOKEN });
@@ -17,21 +17,43 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const GOOD = ['attraction', 'museum', 'gallery', 'landmark', 'park', 'temple', 'cafe', 'restaurant', 'bakery', 'dessert', 'drink', 'bar', 'hotel', 'hostel', 'bookstore', 'market', 'food'];
 const rows = await db.all(
   `SELECT s.* FROM shops s LEFT JOIN places p ON p.id = s.id
-   WHERE p.id IS NULL AND s.category IN (${GOOD.map(() => '?').join(',')})
+   WHERE p.id IS NULL AND s.closed = 0 AND s.category IN (${GOOD.map(() => '?').join(',')})
      AND s.info_json NOT LIKE '%"brand"%' AND length(s.name) >= 2
    ORDER BY (CASE WHEN s.website IS NOT NULL THEN 2 ELSE 0 END) + (CASE WHEN s.name_en IS NOT NULL THEN 1 ELSE 0 END)
           + (CASE WHEN s.hours IS NOT NULL THEN 1 ELSE 0 END) + (CASE WHEN s.district_id IS NOT NULL THEN 1 ELSE 0 END) DESC, RANDOM()
-   LIMIT ?`, [...GOOD, COUNT * 4]);
+   LIMIT ?`, [...GOOD, COUNT * 8]);
 // 種類分散一點：同一類最多 2 個
 const picks = [];
 const perCat = {};
 for (const r of rows) {
   if (picks.length >= COUNT) break;
+  // OSM 超過 4 年沒人更新、也沒有確認日期的，可能已經不在了，先跳過
+  const meta = await osmMeta(r.source_ref);
+  if (meta?.stale) { console.log(`略過（資料太舊）：${r.name}`); continue; }
+  const ev = await looksClosed(r.name, /(.{1,3}區)/.exec(r.address || '')?.[1]);
+  if (ev) {
+    console.log(`略過（網路上說已歇業）：${r.name}｜${ev}`);
+    await db.execute('UPDATE shops SET closed = 1 WHERE id = ?', [r.id]);
+    continue;
+  }
   if ((perCat[r.grp] || 0) >= 2) continue;
   perCat[r.grp] = (perCat[r.grp] || 0) + 1;
   picks.push(r);
 }
 console.log(`今天挑到 ${picks.length} 個：${picks.map((p) => p.name).join('、')}`);
+
+async function osmMeta(ref) {
+  const [type, id] = String(ref || '').split('/');
+  if (!type || !id) return null;
+  try {
+    const els = await overpass(`[out:json][timeout:30];${type}(${id});out meta tags;`, fetch, 60_000);
+    const e = els[0];
+    if (!e) return { stale: true };
+    const check = Date.parse(e.tags?.check_date || e.tags?.['survey:date'] || '') || 0;
+    const last = Math.max(Date.parse(e.timestamp || '') || 0, check);
+    return { stale: Date.now() - last > 4 * 365 * 86_400_000 };
+  } catch { return null; }
+}
 
 async function osmTags(ref) {
   const [type, id] = String(ref || '').split('/');

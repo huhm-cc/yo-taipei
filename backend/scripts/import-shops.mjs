@@ -14,6 +14,7 @@ const GROUPS = {
 
 const t = Date.now();
 let total = 0;
+let allOk = true;
 for (const city of CITIES) {
   for (const [g, sel] of Object.entries(GROUPS)) {
     const q = `[out:json][timeout:300][maxsize:536870912];area["name"="${city}"]["admin_level"="4"]->.a;(${sel});out center tags;`;
@@ -26,12 +27,20 @@ for (const city of CITIES) {
         if (!ok) throw new Error('沒有資料（可能是伺服器忙碌）');
       } catch (e) { console.warn(`${city}/${g} 第 ${attempt} 次失敗：${e.message}`); await new Promise((r) => setTimeout(r, 30_000 * attempt)); }
     }
-    if (!ok) { console.warn(`✘ ${city} ${g}：放棄，下次再補`); continue; }
+    if (!ok) { allOk = false; console.warn(`✘ ${city} ${g}：放棄，下次再補`); continue; }
     const rows = els.map((e) => elementToShop(e, t)).filter(Boolean);
     for (let i = 0; i < rows.length; i += 150) await db.many(rows.slice(i, i + 150).map(upsertStatement));
     total += rows.length;
     console.log(`✔ ${city} ${g}：${rows.length} 筆`);
   }
 }
-const n = (await db.first('SELECT COUNT(*) AS n FROM shops'))?.n;
+// OSM 上已經刪掉的店（這次完整匯入都沒出現）→ 標記歇業。只在每一類都成功時做，避免誤刪
+if (allOk && !process.env.CITIES) {
+  const r = await db.execute(
+    "UPDATE shops SET closed = 1 WHERE source = 'osm' AND closed = 0 AND updated_at < ? AND lat BETWEEN 24.67 AND 25.30 AND lng BETWEEN 120.98 AND 121.86 AND id NOT IN (SELECT id FROM places WHERE source <> 'osm')",
+    [t - 3600_000]);
+  console.log(`OSM 上已消失、標記歇業：${r.rowsAffected ?? r.affected_row_count ?? '?'} 家`);
+  await db.execute("UPDATE places SET closed = 1 WHERE source = 'osm' AND closed = 0 AND id IN (SELECT id FROM shops WHERE closed = 1)");
+}
+const n = (await db.first('SELECT COUNT(*) AS n FROM shops WHERE closed = 0'))?.n;
 console.log(`本次寫入 ${total} 筆，資料庫共 ${n} 筆商家`);

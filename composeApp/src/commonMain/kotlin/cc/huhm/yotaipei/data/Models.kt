@@ -142,6 +142,7 @@ data class Place(
     val mrt: MrtRef? = null,
     val area: AreaRef? = null,
     val status: StallStatus? = null,
+    val closed: Boolean = false,
 ) {
     fun infoText(key: String): String? = (info[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 }
@@ -171,7 +172,7 @@ data class MiniThread(val id: String, val content: String = "", val createdAt: L
 data class PlaceDetail(val place: Place, val reports: ReportSummary = ReportSummary(), val favorite: Boolean = false, val threads: List<MiniThread> = emptyList())
 
 @Serializable
-data class ReportResponse(val ok: Boolean = true, val reports: ReportSummary = ReportSummary())
+data class ReportResponse(val ok: Boolean = true, val reports: ReportSummary = ReportSummary(), val closed: Boolean = false)
 
 @Serializable
 data class FavoriteResponse(val favorite: Boolean = false)

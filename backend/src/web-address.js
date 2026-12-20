@@ -73,3 +73,17 @@ export async function lookupAddress({ name, website, wikidata, hint }) {
   if (a) return { address: a, via: 'search' };
   return null;
 }
+
+/** 上網查是不是已經歇業：搜尋結果裡同一段同時出現店名和「永久停業／已歇業…」才算 */
+export async function looksClosed(name, area) {
+  const wait = lastDdg + 4000 - Date.now();
+  if (wait > 0) await sleep(wait);
+  lastDdg = Date.now();
+  try {
+    const html = await get(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(`"${name}" ${area || '台北'} 歇業`)}&kl=tw-tzh`);
+    const parts = [...html.matchAll(/class="result__(?:snippet|title)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => m[1].replace(/<[^>]+>/g, ''));
+    const key = name.replace(/\s+/g, '');
+    const hit = parts.find((p) => p.replace(/\s+/g, '').includes(key) && /永久停業|已歇業|結束營業|熄燈|停止營業|歇業了|已關閉|吹熄燈號/.test(p) && !/暫停營業|暫時|整修|搬遷|遷移|新址/.test(p));
+    return hit ? hit.slice(0, 200) : null;
+  } catch { return null; }
+}

@@ -6,7 +6,7 @@ import { AREAS, THEMES, NIGHT_MARKETS, SHELTERS } from './guides.js';
 import { getStations } from './transit.js';
 import { searchShopRows, promoteShop, getShopRow, fillAddress } from './shops.js';
 
-export const REPORT_KINDS = ['open', 'closed', 'queue_long', 'queue_short', 'cash_only', 'mobile_pay', 'queue_online', 'queue_onsite', 'closure'];
+export const REPORT_KINDS = ['open', 'closed', 'queue_long', 'queue_short', 'cash_only', 'mobile_pay', 'queue_online', 'queue_onsite', 'closure', 'gone'];
 
 let memo = null;
 export function invalidatePlaces() { memo = null; }
@@ -14,7 +14,7 @@ export function invalidatePlaces() { memo = null; }
 export async function loadPlaces(db) {
   const t = now();
   if (memo && memo.exp > t) return memo.rows;
-  const rows = await db.all('SELECT * FROM places');
+  const rows = await db.all('SELECT * FROM places WHERE closed = 0');
   memo = { rows, exp: t + 60_000 };
   return rows;
 }
@@ -97,6 +97,7 @@ export function mapPlace(r, { stations, lat, lng, t = now(), summary } = {}) {
     distanceM: Number.isFinite(lat) ? distanceM(lat, lng, r.lat, r.lng) : null,
     mrt: nearestStation(r, stations),
     area: areaOf(r),
+    closed: !!r.closed,
   };
 }
 
@@ -319,6 +320,16 @@ export async function reportPlace({ db, env, request, params }) {
   const dup = await db.first('SELECT id FROM place_reports WHERE place_id = ? AND account_id = ? AND kind = ? AND created_at > ?', [params.id, acc.id, kind, t - 3 * 3600_000]);
   if (dup) throw tooMany('剛剛已經回報過了');
   await db.execute('INSERT INTO place_reports (id, place_id, account_id, kind, note, created_at) VALUES (?, ?, ?, ?, ?, ?)', [uid('rp'), params.id, acc.id, kind, note, t]);
+  if (kind === 'gone') {
+    // 管理員回報，或 2 個不同的人回報「這家店不在了」→ 從清單和地圖拿掉
+    const n = (await db.first("SELECT COUNT(DISTINCT account_id) AS n FROM place_reports WHERE place_id = ? AND kind = 'gone' AND created_at > ?", [params.id, t - 90 * 86_400_000]))?.n || 0;
+    if (acc.is_admin || n >= 2) {
+      await db.execute('UPDATE places SET closed = 1 WHERE id = ?', [params.id]);
+      await db.execute('UPDATE shops SET closed = 1 WHERE id = ?', [params.id]);
+      invalidatePlaces();
+      return { ok: true, closed: true, reports: await reportSummary(db, params.id) };
+    }
+  }
   return { ok: true, reports: await reportSummary(db, params.id) };
 }
 

@@ -115,6 +115,7 @@ CREATE TABLE IF NOT EXISTS places (
   desc_en       TEXT NOT NULL DEFAULT '',
   info_json     TEXT NOT NULL DEFAULT '{}',
   market_id     TEXT,                           -- 夜市攤位所屬夜市
+  closed        INTEGER NOT NULL DEFAULT 0,     -- 1 = 已歇業（不再出現在清單與地圖）
   created_by    TEXT,
   created_at    INTEGER NOT NULL,
   updated_at    INTEGER NOT NULL
@@ -338,6 +339,7 @@ CREATE TABLE IF NOT EXISTS shops (
   lng           REAL NOT NULL,
   tags          TEXT NOT NULL DEFAULT '',
   info_json     TEXT NOT NULL DEFAULT '{}',
+  closed        INTEGER NOT NULL DEFAULT 0,
   created_by    TEXT,
   created_at    INTEGER NOT NULL,
   updated_at    INTEGER NOT NULL

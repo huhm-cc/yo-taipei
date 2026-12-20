@@ -136,6 +136,9 @@ export function elementToShop(el, t = Date.now()) {
   const cls = classify(tags);
   if (!cls) return null;
   const [category, grp, typeLabel] = cls;
+  // OSM 上已標記歇業／停用的
+  const closed = /^(closed|off)$/i.test(tags.opening_hours || '') || /歇業|停業|結束營業|已關閉|永久關閉/.test(name)
+    || (tags.end_date && Date.parse(tags.end_date) < t) || tags.disused === 'yes' || tags.abandoned === 'yes' ? 1 : 0;
   const ref = `${el.type}/${el.id}`;
   const info = {};
   if (tags.brand) info.brand = tags.brand;
@@ -160,11 +163,12 @@ export function elementToShop(el, t = Date.now()) {
     lng,
     tags: tagsFor(tags),
     info_json: JSON.stringify(info),
+    closed,
     updated_at: t,
   };
 }
 
-export const SHOP_COLS = ['id', 'source', 'source_ref', 'name', 'name_en', 'type_label', 'category', 'grp', 'district_id', 'address', 'phone', 'hours', 'website', 'lat', 'lng', 'tags', 'info_json', 'created_at', 'updated_at'];
+export const SHOP_COLS = ['id', 'source', 'source_ref', 'name', 'name_en', 'type_label', 'category', 'grp', 'district_id', 'address', 'phone', 'hours', 'website', 'lat', 'lng', 'tags', 'info_json', 'closed', 'created_at', 'updated_at'];
 
 /** 寫入或更新商家（以 source_ref 為準，不覆蓋使用者建立的資料） */
 export function upsertStatement(row) {
@@ -175,7 +179,7 @@ export function upsertStatement(row) {
       ON CONFLICT(id) DO UPDATE SET name = excluded.name, name_en = excluded.name_en, type_label = excluded.type_label, category = excluded.category, grp = excluded.grp,
         district_id = COALESCE(excluded.district_id, shops.district_id), address = COALESCE(excluded.address, shops.address), phone = COALESCE(excluded.phone, shops.phone),
         hours = COALESCE(excluded.hours, shops.hours), website = COALESCE(excluded.website, shops.website), lat = excluded.lat, lng = excluded.lng, tags = excluded.tags,
-        info_json = excluded.info_json, updated_at = excluded.updated_at
+        info_json = excluded.info_json, closed = MAX(shops.closed, excluded.closed), updated_at = excluded.updated_at
       WHERE shops.source = 'osm'`,
     args: cols.map((c) => r[c] ?? null),
   };

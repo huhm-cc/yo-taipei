@@ -78,6 +78,10 @@ fun PlaceDetailScreen(app: AppState, id: String) {
         val rep = reports ?: d.reports
         ScrollPage {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                if (p.closed) {
+                    Text(t("這家店已歇業，不會再出現在清單和地圖上", "This place has closed for good"), style = Yo.type.small, color = c.bad)
+                    Spacer(Modifier.height(4.dp))
+                }
                 Text(placeName(p), style = Yo.type.display, color = c.text)
                 if (l == Lang.ZH && !p.nameEn.isNullOrBlank()) Text(p.nameEn, style = Yo.type.small, color = c.textMuted)
                 Spacer(Modifier.height(6.dp))
@@ -241,6 +245,16 @@ fun ReportsSection(app: AppState, placeId: String, rep: ReportSummary, onUpdate:
             }
             Chip(t("公休異動", "Schedule change"), false, {
                 app.dialog = { ClosureDialog(app, placeId, onUpdate) }
+            })
+            Chip(t("這家店不在了", "Closed for good"), false, {
+                app.act {
+                    val r = app.api.report(placeId, "gone", null)
+                    onUpdate(r.reports)
+                    app.toast(
+                        if (r.closed) app.tr("已從清單和地圖拿掉，謝謝你", "Removed from lists and the map. Thanks!")
+                        else app.tr("謝謝回報，再有一個人確認就會拿掉", "Thanks — one more report and it will be removed"),
+                    )
+                }
             })
         }
     }

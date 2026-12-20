@@ -1,0 +1,2 @@
+-- v6 → v7：標記已歇業的地點
+ALTER TABLE places ADD COLUMN closed INTEGER NOT NULL DEFAULT 0;

@@ -32,7 +32,7 @@ async function fetchCell(db, cell) {
 async function shopsInBox(db, lat, lng, radius) {
   const dLat = radius / 111_000;
   const dLng = radius / (111_000 * Math.cos((lat * Math.PI) / 180));
-  return db.all('SELECT * FROM shops WHERE lat BETWEEN ? AND ? AND lng BETWEEN ? AND ? ORDER BY (lat - ?) * (lat - ?) + (lng - ?) * (lng - ?) LIMIT 1500', [lat - dLat, lat + dLat, lng - dLng, lng + dLng, lat, lat, lng, lng]);
+  return db.all('SELECT * FROM shops WHERE closed = 0 AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ? ORDER BY (lat - ?) * (lat - ?) + (lng - ?) * (lng - ?) LIMIT 1500', [lat - dLat, lat + dLat, lng - dLng, lng + dLng, lat, lat, lng, lng]);
 }
 
 function norm(s) { return String(s || '').toLowerCase().replace(/[\s·・\-()（）]/g, ''); }
@@ -130,10 +130,10 @@ export async function searchShopRows(db, q, limit = 40, near = null) {
   const s = String(q || '').trim().slice(0, 60);
   if (!s) return [];
   if (near && Number.isFinite(near.lat) && Number.isFinite(near.lng)) {
-    return db.all('SELECT * FROM shops WHERE name LIKE ? OR name_en LIKE ? OR type_label = ? ORDER BY (lat - ?) * (lat - ?) + (lng - ?) * (lng - ?) LIMIT ?',
+    return db.all('SELECT * FROM shops WHERE closed = 0 AND (name LIKE ? OR name_en LIKE ? OR type_label = ?) ORDER BY (lat - ?) * (lat - ?) + (lng - ?) * (lng - ?) LIMIT ?',
       [`%${s}%`, `%${s}%`, s, near.lat, near.lat, near.lng, near.lng, limit]);
   }
-  return db.all('SELECT * FROM shops WHERE name LIKE ? OR name_en LIKE ? OR type_label = ? LIMIT ?', [`%${s}%`, `%${s}%`, s, limit]);
+  return db.all('SELECT * FROM shops WHERE closed = 0 AND (name LIKE ? OR name_en LIKE ? OR type_label = ?) LIMIT ?', [`%${s}%`, `%${s}%`, s, limit]);
 }
 
 /** GET /api/shops/search?q&lat&lng */
