@@ -27,10 +27,10 @@ export async function overpass(query, fetchImpl = fetch, timeoutMs = 25_000) {
         body: `data=${encodeURIComponent(query)}`,
         signal: AbortSignal.timeout(timeoutMs),
       });
-      if (!resp.ok) { lastErr = new Error(`Overpass HTTP ${resp.status}`); continue; }
+      if (!resp.ok) { lastErr = new Error(`Overpass ${new URL(u).hostname} HTTP ${resp.status}`); continue; }
       const data = await resp.json();
       return Array.isArray(data.elements) ? data.elements : [];
-    } catch (e) { lastErr = e; }
+    } catch (e) { lastErr = new Error(`Overpass ${new URL(u).hostname}: ${e.message}`); }
   }
   throw lastErr || new Error('Overpass 無回應');
 }

@@ -91,6 +91,7 @@ export async function nearby({ db, env, url, waitUntil }) {
     radius,
     fetched,
     pending: missing.length > now2.length || results.some((r) => r.status === 'rejected'),
+    fetchError: results.find((r) => r.status === 'rejected')?.reason?.message || undefined,
     updatedAt: t,
   };
 }
