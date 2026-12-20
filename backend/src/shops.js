@@ -61,25 +61,22 @@ export async function nearby({ db, env, url, waitUntil }) {
   const cells = new Set();
   const span = Math.ceil(radius / 1100);
   for (let i = -span; i <= span; i++) for (let j = -span; j <= span; j++) cells.add(cellOf(lat + i * CELL, lng + j * CELL));
-  const known = await db.all(`SELECT cell, fetched_at FROM shop_cells WHERE cell IN (${[...cells].map(() => '?').join(',')})`, [...cells]);
-  const fresh = new Map(known.map((k) => [k.cell, k.fetched_at]));
+  const list = [...cells];
+  const known = await db.all(`SELECT cell, fetched_at FROM shop_cells WHERE cell IN (${list.map(() => '?').join(',')})`, list);
+  const state = new Map(known.map((k) => [k.cell, k.fetched_at]));
   const t = now();
-  const missing = [...cells].filter((c) => !fresh.has(c));
-  const stale = [...cells].filter((c) => fresh.has(c) && t - fresh.get(c) > CELL_TTL);
-  let fetched = 0;
   const own = cellOf(lat, lng);
-  // 沒抓過的格子當場抓（最多 2 格，優先自己這格）；過期的背景更新
-  missing.sort((a) => (a === own ? -1 : 1));
-  let shopRows = await shopsInBox(db, lat, lng, radius);
-  // 資料庫已經有附近的店（例如全台北匯入過）就不讓使用者等，改在背景補抓
-  const blocking = shopRows.length < 5 ? missing.slice(0, 2) : [];
-  const results = await Promise.allSettled(blocking.map((c) => fetchCell(db, c)));
-  for (const r of results) if (r.status === 'fulfilled') fetched += r.value;
-  const later = [...missing.filter((c) => !blocking.includes(c)), ...stale].slice(0, 2);
-  if (later.length && waitUntil) waitUntil(Promise.allSettled(later.map((c) => fetchCell(db, c))));
-  if (fetched) shopRows = await shopsInBox(db, lat, lng, radius);
-  const now2 = blocking;
-
+  const unseen = list.filter((c) => !state.has(c));
+  const queued = list.filter((c) => state.get(c) === 0);
+  const stale = list.filter((c) => state.get(c) > 0 && t - state.get(c) > CELL_TTL);
+  // 沒抓過的格子先排進待抓清單（GitHub Actions 每 10 分鐘處理），同時在背景試著直接抓
+  if (unseen.length) {
+    await db.many(unseen.map((c) => ({ sql: 'INSERT OR IGNORE INTO shop_cells (cell, fetched_at, count) VALUES (?, 0, 0)', args: [c] })));
+    if (waitUntil) waitUntil(Promise.allSettled(unseen.sort((a) => (a === own ? -1 : 1)).slice(0, 2).map((c) => fetchCell(db, c))));
+  }
+  if (stale.length) await db.many(stale.slice(0, 4).map((c) => ({ sql: 'UPDATE shop_cells SET fetched_at = 0 WHERE cell = ?', args: [c] })));
+  const shopRows = await shopsInBox(db, lat, lng, radius);
+  const fetched = 0;
   const [places, stations] = await Promise.all([loadPlaces(db), stationsFor(env)]);
   const curated = places.filter((p) => Number.isFinite(p.lat) && (distanceM(lat, lng, p.lat, p.lng) ?? 1e9) <= radius);
   let rows = mergeRows(curated, shopRows)
@@ -95,8 +92,7 @@ export async function nearby({ db, env, url, waitUntil }) {
     total,
     radius,
     fetched,
-    pending: (missing.length > now2.length && shopRows.length < 5) || results.some((r) => r.status === 'rejected'),
-    fetchError: results.find((r) => r.status === 'rejected')?.reason?.message || undefined,
+    pending: (unseen.includes(own) || queued.includes(own)) && shopRows.length < 20,
     updatedAt: t,
   };
 }

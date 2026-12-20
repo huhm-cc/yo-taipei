@@ -4,7 +4,7 @@ import { createDb } from '../src/turso.js';
 import { overpass, elementToShop, upsertStatement } from '../src/osm-poi.js';
 
 const db = createDb({ TURSO_DATABASE_URL: process.env.TURSO_DATABASE_URL, TURSO_AUTH_TOKEN: process.env.TURSO_AUTH_TOKEN });
-const CITIES = (process.env.CITIES || '臺北市,新北市').split(',');
+const CITIES = (process.env.CITIES || '臺北市,新北市,基隆市,桃園市').split(',');
 const GROUPS = {
   shop: 'nwr(area.a)["name"]["shop"];',
   food: 'nwr(area.a)["name"]["amenity"~"^(restaurant|cafe|fast_food|bar|pub|food_court|ice_cream|biergarten|nightclub|karaoke_box)$"];',

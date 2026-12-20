@@ -126,7 +126,8 @@ fun NearbyScreen(app: AppState) {
                     else -> {
                         val sec = ((nowMillis() - nearby.updatedAt) / 1000).coerceAtLeast(0) + tick * 0
                         val ago = if (sec < 60) t("剛剛更新", "Just updated") else t("${sec / 60} 分鐘前更新", "Updated ${sec / 60} min ago")
-                        t("半徑 ${nearby.radius} 公尺內 ${nearby.total} 家 · $ago · 每分鐘自動更新", "${nearby.total} within ${nearby.radius} m · $ago")
+                        if (nearby.pending) t("正在收集這一帶的店家，幾分鐘後會自動補上 · 目前 ${nearby.total} 家", "Collecting shops around here · ${nearby.total} so far")
+                        else t("半徑 ${nearby.radius} 公尺內 ${nearby.total} 家 · $ago · 每分鐘自動更新", "${nearby.total} within ${nearby.radius} m · $ago")
                     }
                 }
                 Text(status, style = Yo.type.small, color = c.textSecondary, modifier = Modifier.weight(1f))
@@ -146,7 +147,11 @@ fun NearbyScreen(app: AppState) {
             when {
                 searchError != null -> ErrorState(searchError ?: "")
                 items.isEmpty() && (searching || (nearby == null && loc != null && searchResults == null)) -> Loading()
-                items.isEmpty() -> EmptyState(if (searchResults != null) t("找不到這家店，可以試試貼上地圖連結", "Not found. Try pasting a map link") else t("附近還沒有店家資料", "No shops found nearby yet"))
+                items.isEmpty() -> EmptyState(
+                    if (searchResults != null) t("找不到這家店，可以試試貼上地圖連結", "Not found. Try pasting a map link")
+                    else if (nearby?.pending == true) t("正在收集這一帶的店家，幾分鐘後會自動出現", "Collecting shops around here. Check back in a few minutes")
+                    else t("附近還沒有店家資料", "No shops found nearby yet"),
+                )
                 view == "map" -> {
                     val center = loc ?: items.first().let { (it.lat ?: 25.0478) to (it.lng ?: 121.517) }
                     PixelMap(
