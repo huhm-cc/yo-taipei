@@ -37,7 +37,9 @@ function shape(v, depth = 0) {
 }
 
 export async function probe({ env, url }) {
-  const p = (k) => Number(url.searchParams.get(k));
-  const raw = await maasRaw(env, { from: { lat: p('flat'), lng: p('flng') }, to: { lat: p('tlat'), lng: p('tlng') } });
-  return shape(raw);
+  const token = await getTdxToken(env, fetch);
+  const q = url.searchParams.get('q') || '';
+  const resp = await fetch(`${MAAS}?${q}`, { headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'accept-encoding': 'gzip' }, signal: AbortSignal.timeout(20_000) });
+  if (!resp.ok) return { status: resp.status, body: (await resp.text()).slice(0, 3000) };
+  return shape(await readBody(resp));
 }
