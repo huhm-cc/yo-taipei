@@ -202,7 +202,7 @@ fun MapScreen(app: AppState) {
         Box(Modifier.weight(1f).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
             cc.huhm.yotaipei.ui.PixelMap(
                 app.api, start.first, start.second,
-                items.map { p -> cc.huhm.yotaipei.ui.MapMarker(p.id, p.lat!!, p.lng!!, p.name, onClick = { app.navigate(Route.PlaceDetail(p.id)) }) },
+                items.map { p -> cc.huhm.yotaipei.ui.MapMarker(p.id, p.lat!!, p.lng!!, p.name, onClick = { app.navigate(Route.PlaceDetail(p.id)) }, sub = p.address ?: t("地址查詢中，點進去看", "Address loading — open for details")) },
                 Modifier.fillMaxSize(),
                 zoom = 17,
                 me = me,

@@ -1,0 +1,36 @@
+name: Fill addresses
+
+on:
+  schedule:
+    - cron: '23 * * * *'   # 每小時補一批，直到全部都有地址
+  workflow_dispatch:
+    inputs:
+      skip_points:
+        description: '跳過門牌比對，只做反查（1 = 跳過）'
+        required: false
+        default: '0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fill-addresses
+  cancel-in-progress: false
+
+jobs:
+  fill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fill missing addresses
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          # 排程時只做反查；手動執行時預設會先做門牌比對
+          SKIP_POINTS: ${{ github.event_name == 'workflow_dispatch' && inputs.skip_points || (github.event_name == 'schedule' && '1') || '0' }}
+          MAX_REVERSE: '2700'
+        run: cd backend && node scripts/fill-addresses.mjs

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.MyLocation
@@ -62,6 +63,8 @@ data class MapMarker(
     val label: String,
     val color: Color? = null,
     val onClick: (() -> Unit)? = null,
+    /** 第二行小字，例如地址 */
+    val sub: String? = null,
 )
 
 private const val MIN_ZOOM = 12
@@ -264,12 +267,14 @@ fun PixelMap(
             val px = with(density) { p.x.toDp() }
             val py = with(density) { p.y.toDp() }
             Box(
-                Modifier.padding(start = (px - 60.dp).coerceAtLeast(4.dp), top = (py - 64.dp).coerceAtLeast(4.dp))
+                Modifier.padding(start = (px - 60.dp).coerceAtLeast(4.dp), top = (py - if (sel.sub != null) 84.dp else 64.dp).coerceAtLeast(4.dp))
+                    .widthIn(max = 240.dp)
                     .hardShadow(PixelSmall, c.shadow, 2.dp).clip(PixelSmall).background(c.surface).border(2.dp, c.ink, PixelSmall)
                     .padding(horizontal = 8.dp, vertical = 4.dp),
             ) {
                 Column {
                     Text(sel.label, style = Yo.type.small, color = c.text, maxLines = 1)
+                    sel.sub?.let { Text(it, style = Yo.type.label, color = c.textSecondary, maxLines = 2) }
                     if (sel.onClick != null) Text(t("再點一下打開", "Tap again to open"), style = Yo.type.label, color = c.textMuted)
                 }
             }

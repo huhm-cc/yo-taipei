@@ -161,6 +161,10 @@ fun PlaceRow(app: AppState, p: Place, modifier: Modifier = Modifier) {
             ).joinToString(" · ")
             Text(meta, style = Yo.type.small, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         }
+        Text(
+            p.address ?: t("地址查詢中", "Address loading"),
+            style = Yo.type.small, color = c.textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
         val mrt = p.mrt
         val shownTags = p.tags.filter { it in setOf("accessible", "kids", "24h", "tax_refund", "cash_only", "mobile_pay", "queue_online", "vegetarian", "wifi") }.take(3)
         if (mrt != null || shownTags.isNotEmpty()) {

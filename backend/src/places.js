@@ -4,7 +4,7 @@ import { requireAccount, currentAccount } from './auth.js';
 import { isOpenAt } from './hours.js';
 import { AREAS, THEMES, NIGHT_MARKETS, SHELTERS } from './guides.js';
 import { getStations } from './transit.js';
-import { searchShopRows, promoteShop, getShopRow } from './shops.js';
+import { searchShopRows, promoteShop, getShopRow, fillAddress } from './shops.js';
 
 export const REPORT_KINDS = ['open', 'closed', 'queue_long', 'queue_short', 'cash_only', 'mobile_pay', 'queue_online', 'queue_onsite', 'closure'];
 
@@ -206,6 +206,8 @@ async function reportSummary(db, placeId) {
 export async function getPlace({ db, env, params, request, url }) {
   const r = (await loadPlaces(db)).find((x) => x.id === params.id) || (await db.first('SELECT * FROM places WHERE id = ?', [params.id])) || (await getShopRow(db, params.id));
   if (!r) throw notFound('找不到這個地點');
+  // 沒有地址就當場反查補上
+  if (!r.address) { const address = await fillAddress(db, r); if (address) r.address = address; }
   const lat = Number(url.searchParams.get('lat'));
   const lng = Number(url.searchParams.get('lng'));
   const [stations, summary, acc] = await Promise.all([stationsMaybe(env, true), reportSummary(db, r.id), currentAccount(request, db, env)]);

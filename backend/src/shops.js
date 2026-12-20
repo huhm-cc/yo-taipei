@@ -86,6 +86,9 @@ export async function nearby({ db, env, url, waitUntil }) {
   rows.sort((a, b) => a.d - b.d);
   const total = rows.length;
   rows = rows.slice(0, limit);
+  // 畫面上沒有地址的，背景補最近的幾家（下次就有）
+  const noAddr = rows.filter(({ r }) => !r.address).slice(0, 3).map(({ r }) => r);
+  if (noAddr.length && waitUntil) waitUntil((async () => { for (const r of noAddr) await fillAddress(db, r); })());
   return {
     items: rows.map(({ r }) => mapPlace(r, { stations, lat, lng, t })),
     total,
@@ -335,3 +338,21 @@ export async function getShopRow(db, id) {
 }
 
 export const _test = { cellOf, notFound, tooMany };
+
+/** 反查地址並寫回（店家或地點）；失敗就回 null */
+export async function fillAddress(db, row) {
+  if (!row || row.address || !Number.isFinite(row.lat)) return row?.address || null;
+  try {
+    const j = await nominatim(`reverse?format=jsonv2&lat=${row.lat}&lon=${row.lng}&zoom=18&addressdetails=1&accept-language=zh-TW`);
+    const a = j.address || {};
+    const city = a.city || a.county || a.state || '';
+    const dist = a.suburb || a.city_district || a.town || '';
+    const road = a.road || a.pedestrian || a.footway || a.neighbourhood || '';
+    if (!road) return null;
+    const address = `${city}${dist}${road}${a.house_number ? `${a.house_number}${/號$/.test(a.house_number) ? '' : '號'}` : '（附近）'}`.slice(0, 160);
+    const table = String(row.id).startsWith('shop-') && row.source !== 'curated' ? 'shops' : 'places';
+    await db.execute(`UPDATE ${table} SET address = ? WHERE id = ? AND (address IS NULL OR address = '')`, [address, row.id]);
+    if (table === 'shops') await db.execute("UPDATE places SET address = ? WHERE id = ? AND (address IS NULL OR address = '')", [address, row.id]);
+    return address;
+  } catch { return null; }
+}

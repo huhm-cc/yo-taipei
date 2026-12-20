@@ -156,7 +156,7 @@ fun NearbyScreen(app: AppState) {
                     val center = loc ?: items.first().let { (it.lat ?: 25.0478) to (it.lng ?: 121.517) }
                     PixelMap(
                         app.api, center.first, center.second,
-                        items.filter { it.lat != null && it.lng != null }.take(150).map { p -> MapMarker(p.id, p.lat!!, p.lng!!, p.name, onClick = { app.navigate(Route.PlaceDetail(p.id)) }) },
+                        items.filter { it.lat != null && it.lng != null }.take(150).map { p -> MapMarker(p.id, p.lat!!, p.lng!!, p.name, onClick = { app.navigate(Route.PlaceDetail(p.id)) }, sub = p.address) },
                         Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
                         zoom = 17, me = loc, onLocate = { app.tickNearby(force = true) },
                     )
