@@ -169,7 +169,23 @@ export async function planRoute({ env, url }) {
     seen.add(key);
     return true;
   });
-  if (!routes.length) throw new HttpError(404, '找不到大眾運輸路線，可能太近或太遠了', 'no_route');
+  if (!routes.length) {
+    // 很近的地方：直接給步行路線
+    const R = 6371000;
+    const toR = (d) => (d * Math.PI) / 180;
+    const a = Math.sin(toR(to.lat - from.lat) / 2) ** 2 + Math.cos(toR(from.lat)) * Math.cos(toR(to.lat)) * Math.sin(toR(to.lng - from.lng) / 2) ** 2;
+    const straight = 2 * R * Math.asin(Math.sqrt(a));
+    if (straight > 2500) throw new HttpError(404, '找不到大眾運輸路線，請換個出發時間或出發地再試', 'no_route');
+    const meters = Math.round(straight * 1.3);
+    const minutes = Math.max(1, Math.round(meters / 75));
+    const startMs = Date.parse(`${depart}+08:00`);
+    const hhmm = (ms) => taipeiTime(ms).slice(11, 16);
+    const km = meters >= 1000 ? `${(meters / 1000).toFixed(1)} 公里` : `${meters} 公尺`;
+    routes.push({
+      minutes, start: hhmm(startMs), end: hhmm(startMs + minutes * 60_000), transfers: 0, walkMeters: meters, fare: 0, summary: '步行', modes: ['walk'],
+      steps: [{ kind: 'walk', mode: 'walk', from: { name: fromName, lat: from.lat, lng: from.lng, time: hhmm(startMs) }, to: { name: toName, lat: to.lat, lng: to.lng, time: hhmm(startMs + minutes * 60_000) }, minutes, meters, text: `距離很近，步行約 ${km}（約 ${minutes} 分）就到「${toName}」` }],
+    });
+  }
   return { from: { ...from, name: fromName }, to: { ...to, name: toName }, depart: depart.slice(11, 16), routes };
 }
 
