@@ -99,3 +99,22 @@ suspend fun humanToken(siteKey: String?): String? {
         requestHumanToken(siteKey) { token -> if (cont.isActive) cont.resumeWith(Result.success(token)) }
     }
 }
+
+/** 持續追蹤位置（只留在本機，不上傳）；enabled 為 false 時停止 */
+@Composable
+expect fun LocationWatcher(enabled: Boolean, onUpdate: (Double, Double) -> Unit)
+
+/** Android：App 退到背景時也繼續更新位置（常駐通知，位置只存在手機） */
+expect fun setBackgroundLocation(enabled: Boolean)
+expect fun backgroundLocationSupported(): Boolean
+/** 背景期間最後一次的位置（只存在本機） */
+expect fun backgroundLastLocation(): Pair<Double, Double>?
+
+/** 下載新版並開啟安裝畫面（Android）；網頁版直接開連結。progress 0..100 */
+expect fun downloadAndInstall(url: String, version: String, onProgress: (Int) -> Unit, onDone: (Boolean, String?) -> Unit)
+
+/** 電台播放：HLS 或一般串流 */
+expect fun radioPlay(url: String, hls: Boolean, onState: (String) -> Unit)
+expect fun radioStop()
+/** 播放器落後直播多少毫秒（字幕對齊用），不知道就回 null */
+expect fun radioLatencyMs(): Long?

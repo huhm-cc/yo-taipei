@@ -168,37 +168,63 @@ private fun TextActionRow(label: String, onClick: () -> Unit) {
 @Composable
 fun MapScreen(app: AppState) {
     val c = Yo.colors
-    val loc = app.currentLocation()
+    val me = app.liveLoc ?: app.currentLocation()
+    // 起始中心：目前位置，沒有就台北車站；之後使用者自己拖曳，地圖不會被拉回來
+    var start by remember { mutableStateOf(me ?: (25.0478 to 121.5170)) }
+    var hadMe by remember { mutableStateOf(me != null) }
+    var recenter by remember { mutableStateOf(0) }
+    var view by remember { mutableStateOf(Triple(start.first, start.second, 900)) }
     var grp by remember { mutableStateOf<String?>(null) }
-    val center = loc ?: (25.0478 to 121.5170) // 沒有定位時以台北車站為中心
-    val params = buildMap<String, String?> {
-        put("lat", center.first.toString())
-        put("lng", center.second.toString())
-        put("radius", "2500")
-        put("limit", "120")
-        grp?.let { put("grp", it) }
+    var data by remember { mutableStateOf<cc.huhm.yotaipei.data.NearbyShops?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { if (me == null) app.tickNearby(force = true) }
+    // 第一次拿到定位時移到自己的位置
+    LaunchedEffect(me) {
+        if (me != null && !hadMe) { hadMe = true; start = me; recenter++ }
     }
-    val h = rememberLoad(app, params) { app.api.places(params) }
-    LaunchedEffect(Unit) { if (loc == null) app.requestLocation() }
+    LaunchedEffect(view, grp) {
+        loading = true
+        try {
+            data = app.api.nearbyShops(view.first, view.second, view.third.coerceIn(200, 4000), grp, limit = 400)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { }
+        loading = false
+    }
     Column(Modifier.fillMaxSize()) {
         ChipRow(Modifier.padding(vertical = 8.dp)) {
             Chip(t("全部", "All"), grp == null, { grp = null })
             Chip(t("美食", "Food"), grp == "food", { grp = "food" })
-            Chip(t("景點", "Sights"), grp == "sight", { grp = "sight" })
             Chip(t("購物", "Shopping"), grp == "shop", { grp = "shop" })
+            Chip(t("生活服務", "Services"), grp == "service", { grp = "service" })
+            Chip(t("景點", "Sights"), grp == "sight", { grp = "sight" })
             Chip(t("住宿", "Stay"), grp == "stay", { grp = "stay" })
         }
-        val items = h.data?.items.orEmpty().filter { it.lat != null && it.lng != null }
+        val items = data?.items.orEmpty().filter { it.lat != null && it.lng != null }
         Box(Modifier.weight(1f).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
             cc.huhm.yotaipei.ui.PixelMap(
-                app.api, center.first, center.second,
+                app.api, start.first, start.second,
                 items.map { p -> cc.huhm.yotaipei.ui.MapMarker(p.id, p.lat!!, p.lng!!, p.name, onClick = { app.navigate(Route.PlaceDetail(p.id)) }) },
                 Modifier.fillMaxSize(),
-                zoom = 16,
-                me = loc,
-                onLocate = { app.requestLocation() },
+                zoom = 17,
+                me = me,
+                onLocate = {
+                    val m = app.liveLoc ?: app.currentLocation()
+                    if (m != null) { start = m; recenter++ } else app.tickNearby(force = true)
+                },
+                onViewport = { la, ln, _, r -> view = Triple(la, ln, r) },
+                recenter = recenter,
             )
-            if (h.loading) Text(t("載入中…", "Loading…"), style = Yo.type.small, color = c.textSecondary, modifier = Modifier.align(Alignment.TopStart).padding(12.dp))
+            val d = data
+            Text(
+                when {
+                    loading -> t("載入中…", "Loading…")
+                    d == null -> ""
+                    d.pending && d.total == 0 -> t("這一帶的店家收集中，幾分鐘後再來看", "Collecting shops here")
+                    d.total > items.size -> t("顯示最近的 ${items.size} 家（共 ${d.total} 家，放大看更多）", "Showing ${items.size} of ${d.total}")
+                    else -> t("這個範圍有 ${d.total} 家", "${d.total} places here")
+                },
+                style = Yo.type.small, color = c.textSecondary,
+                modifier = Modifier.align(Alignment.TopStart).padding(8.dp).background(c.surface.copy(alpha = 0.9f)).padding(horizontal = 6.dp, vertical = 2.dp),
+            )
         }
     }
 }

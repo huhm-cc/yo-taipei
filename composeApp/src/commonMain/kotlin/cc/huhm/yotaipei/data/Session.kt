@@ -6,6 +6,13 @@ import androidx.compose.runtime.setValue
 import cc.huhm.yotaipei.KeyValueStore
 import cc.huhm.yotaipei.Lang
 import cc.huhm.yotaipei.defaultApiBase
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.Json
+
+/** 本機記住的其他帳號（切換帳號用） */
+@Serializable
+data class SavedAccount(val id: String, val username: String, val displayName: String, val avatarUrl: String? = null, val token: String)
 
 /** 登入狀態與偏好（存在本機） */
 class Session(private val store: KeyValueStore) {
@@ -24,6 +31,22 @@ class Session(private val store: KeyValueStore) {
         set(value) { if (value == null) store.remove(KEY_ACCOUNT) else store.put(KEY_ACCOUNT, value) }
 
     val apiBase: String get() = defaultApiBase().trimEnd('/')
+
+    private val savedJson = Json { ignoreUnknownKeys = true }
+    var savedAccounts by mutableStateOf(
+        runCatching { savedJson.decodeFromString(ListSerializer(SavedAccount.serializer()), store.get(KEY_SAVED) ?: "[]") }.getOrDefault(emptyList()),
+    )
+        private set
+
+    fun rememberAccount(a: SavedAccount) {
+        savedAccounts = listOf(a) + savedAccounts.filter { it.id != a.id }.take(9)
+        store.put(KEY_SAVED, savedJson.encodeToString(ListSerializer(SavedAccount.serializer()), savedAccounts))
+    }
+
+    fun forgetAccount(id: String) {
+        savedAccounts = savedAccounts.filter { it.id != id }
+        store.put(KEY_SAVED, savedJson.encodeToString(ListSerializer(SavedAccount.serializer()), savedAccounts))
+    }
 
     val loggedIn: Boolean get() = token.isNotBlank()
 
@@ -59,5 +82,6 @@ class Session(private val store: KeyValueStore) {
         const val KEY_DARK = "dark"
         const val KEY_LAT = "last_lat"
         const val KEY_LNG = "last_lng"
+        const val KEY_SAVED = "saved_accounts"
     }
 }

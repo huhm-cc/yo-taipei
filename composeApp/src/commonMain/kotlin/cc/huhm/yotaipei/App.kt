@@ -123,11 +123,25 @@ fun App() {
     LaunchedEffect(session.token) {
         if (session.loggedIn) {
             app.refreshBasics()
+            // 新版本自動偵測（Android）
+            app.checkUpdate { r -> app.dialog = { cc.huhm.yotaipei.screens.UpdateDialog(app, r) } }
             // 自動定位：登入後取得位置，並在開著 App 時每分鐘更新附近商店
             while (session.loggedIn) {
                 app.tickNearby()
                 delay(60_000L)
             }
+        }
+    }
+    // 即時位置：拿到第一次定位（代表有權限）後持續追蹤，只留在本機
+    val tracking = session.loggedIn && app.liveLoc != null
+    LocationWatcher(tracking) { la, ln -> app.onLiveLocation(la, ln) }
+    val bgOn = app.bgLocation
+    LaunchedEffect(tracking, bgOn) { if (backgroundLocationSupported()) setBackgroundLocation(tracking && bgOn) }
+    cc.huhm.yotaipei.screens.RadioTicker(app)
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(6 * 3600_000L)
+            if (session.loggedIn) app.checkUpdate { r -> if (app.dialog == null) app.dialog = { cc.huhm.yotaipei.screens.UpdateDialog(app, r) } }
         }
     }
     LaunchedEffect(Unit) {
@@ -150,7 +164,21 @@ fun App() {
                     else VerifyEmailScreen(app, tk) { tokenPage = null; setPath("/", replace = true) }
                 }
                 !session.loggedIn && publicPath != null -> PublicShell(app, publicPath!!, onClose = { publicPath = null }, onOpen = { publicPath = it })
-                !session.loggedIn -> AuthScreen(app, authMode, onMode = { authMode = it }, onOpen = { publicPath = it })
+                !session.loggedIn -> {
+                    AuthScreen(app, authMode, onMode = { authMode = it }, onOpen = { publicPath = it })
+                    if (session.savedAccounts.isNotEmpty()) {
+                        Row(
+                            Modifier.align(Alignment.TopCenter).padding(8.dp).clip(cc.huhm.yotaipei.ui.PixelSmall).background(c.surface)
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(t("回到：", "Back to: "), style = Yo.type.small, color = c.textMuted)
+                            session.savedAccounts.take(3).forEach { a ->
+                                Text("@" + a.username, style = Yo.type.small, color = c.accent, modifier = Modifier.clickable { app.switchAccount(a) }.padding(horizontal = 6.dp, vertical = 4.dp))
+                            }
+                        }
+                    }
+                }
                 else -> MainShell(app)
             }
             app.dialog?.invoke()
@@ -182,6 +210,7 @@ private fun MainShell(app: AppState) {
                     Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
                         RouteBar(app)
                         Box(Modifier.weight(1f).fillMaxWidth()) { ContentHost(app) }
+                        if (app.stack.lastOrNull() != Route.Radio) cc.huhm.yotaipei.screens.RadioMiniBar(app, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     }
                 }
             }
@@ -189,6 +218,7 @@ private fun MainShell(app: AppState) {
             Column(Modifier.fillMaxSize()) {
                 RouteBar(app)
                 Box(Modifier.weight(1f).fillMaxWidth()) { ContentHost(app) }
+                if (app.stack.lastOrNull() != Route.Radio) cc.huhm.yotaipei.screens.RadioMiniBar(app, Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                 BottomNav(app)
             }
         }
@@ -296,6 +326,7 @@ private fun ContentHost(app: AppState) {
                 Route.Download -> DownloadScreen(app)
                 Route.MapView -> MapScreen(app)
                 Route.Nearby -> cc.huhm.yotaipei.screens.NearbyScreen(app)
+                Route.Radio -> cc.huhm.yotaipei.screens.RadioScreen(app)
                 is Route.Plan -> cc.huhm.yotaipei.screens.RoutePlanScreen(app, route)
                 Route.Changelog -> ChangelogScreen()
                 Route.Support -> SupportScreen(app)
@@ -341,6 +372,7 @@ private fun routeTitle(app: AppState, route: Route): String = when (route) {
     Route.Download -> t("下載 App", "Get the app")
     Route.MapView -> t("地圖", "Map")
     Route.Nearby -> t("附近商店", "Nearby shops")
+    Route.Radio -> "UPop Radio"
     is Route.Plan -> t("交通規劃", "Directions")
     Route.Changelog -> t("更新紀錄", "Changelog")
     Route.Support -> t("客服中心", "Support")

@@ -32,7 +32,7 @@ async function fetchCell(db, cell) {
 async function shopsInBox(db, lat, lng, radius) {
   const dLat = radius / 111_000;
   const dLng = radius / (111_000 * Math.cos((lat * Math.PI) / 180));
-  return db.all('SELECT * FROM shops WHERE lat BETWEEN ? AND ? AND lng BETWEEN ? AND ? LIMIT 3000', [lat - dLat, lat + dLat, lng - dLng, lng + dLng]);
+  return db.all('SELECT * FROM shops WHERE lat BETWEEN ? AND ? AND lng BETWEEN ? AND ? ORDER BY (lat - ?) * (lat - ?) + (lng - ?) * (lng - ?) LIMIT 1500', [lat - dLat, lat + dLat, lng - dLng, lng + dLng, lat, lat, lng, lng]);
 }
 
 function norm(s) { return String(s || '').toLowerCase().replace(/[\s·・\-()（）]/g, ''); }
@@ -52,14 +52,14 @@ export async function nearby({ db, env, url, waitUntil }) {
   const lat = num(url.searchParams.get('lat'));
   const lng = num(url.searchParams.get('lng'));
   if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw bad('需要目前位置');
-  const radius = Math.min(Math.max(num(url.searchParams.get('radius')) || 500, 100), 2000);
+  const radius = Math.min(Math.max(num(url.searchParams.get('radius')) || 500, 100), 4000);
   const grp = url.searchParams.get('grp') || null;
   const q = norm(url.searchParams.get('q'));
-  const limit = Math.min(num(url.searchParams.get('limit')) || 60, 150);
+  const limit = Math.min(num(url.searchParams.get('limit')) || 60, 500);
 
   // 需要的格子：自己這格＋半徑碰到的鄰格
   const cells = new Set();
-  const span = Math.ceil(radius / 1100);
+  const span = Math.min(Math.ceil(radius / 1100), 1);
   for (let i = -span; i <= span; i++) for (let j = -span; j <= span; j++) cells.add(cellOf(lat + i * CELL, lng + j * CELL));
   const list = [...cells];
   const known = await db.all(`SELECT cell, fetched_at FROM shop_cells WHERE cell IN (${list.map(() => '?').join(',')})`, list);
@@ -72,7 +72,6 @@ export async function nearby({ db, env, url, waitUntil }) {
   // 沒抓過的格子先排進待抓清單（GitHub Actions 每 10 分鐘處理），同時在背景試著直接抓
   if (unseen.length) {
     await db.many(unseen.map((c) => ({ sql: 'INSERT OR IGNORE INTO shop_cells (cell, fetched_at, count) VALUES (?, 0, 0)', args: [c] })));
-    if (waitUntil) waitUntil(Promise.allSettled(unseen.sort((a) => (a === own ? -1 : 1)).slice(0, 2).map((c) => fetchCell(db, c))));
   }
   if (stale.length) await db.many(stale.slice(0, 4).map((c) => ({ sql: 'UPDATE shop_cells SET fetched_at = 0 WHERE cell = ?', args: [c] })));
   const shopRows = await shopsInBox(db, lat, lng, radius);

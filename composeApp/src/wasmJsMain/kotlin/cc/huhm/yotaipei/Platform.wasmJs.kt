@@ -333,3 +333,85 @@ private fun jsCrop(dataUrl: String, l: Double, t: Double, s: Double, out: Int, c
 
 actual fun cropImageDataUrl(dataUrl: String, left: Float, top: Float, size: Float, outPx: Int, cb: (String?) -> Unit) =
     jsCrop(dataUrl, left.toDouble(), top.toDouble(), size.toDouble(), outPx) { cb(it.ifEmpty { null }) }
+
+// ---------------- 即時位置（只存在瀏覽器） ----------------
+private fun jsWatchStart(cb: (String) -> Unit): Int = js(
+    """(function (cb) {
+    try {
+        if (!navigator.geolocation) return -1;
+        return navigator.geolocation.watchPosition(
+            function (p) { cb(p.coords.latitude + ',' + p.coords.longitude); },
+            function () { },
+            { enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 });
+    } catch (e) { return -1; }
+})(cb)""",
+)
+
+private fun jsWatchStop(id: Int): Unit = js("{ try { if (id >= 0 && navigator.geolocation) navigator.geolocation.clearWatch(id); } catch (e) { } }")
+
+@Composable
+actual fun LocationWatcher(enabled: Boolean, onUpdate: (Double, Double) -> Unit) {
+    val cb = rememberUpdatedState(onUpdate)
+    androidx.compose.runtime.DisposableEffect(enabled) {
+        if (!enabled) return@DisposableEffect onDispose { }
+        val id = jsWatchStart { raw ->
+            val parts = raw.split(',')
+            val la = parts.getOrNull(0)?.toDoubleOrNull()
+            val ln = parts.getOrNull(1)?.toDoubleOrNull()
+            if (la != null && ln != null) cb.value(la, ln)
+        }
+        onDispose { jsWatchStop(id) }
+    }
+}
+
+actual fun setBackgroundLocation(enabled: Boolean) {}
+actual fun backgroundLocationSupported(): Boolean = false
+actual fun backgroundLastLocation(): Pair<Double, Double>? = null
+
+actual fun downloadAndInstall(url: String, version: String, onProgress: (Int) -> Unit, onDone: (Boolean, String?) -> Unit) {
+    jsOpen(url)
+    onDone(true, null)
+}
+
+// ---------------- 電台（hls.js 從 CDN 載入） ----------------
+private fun jsRadioPlay(url: String, hls: Boolean, cb: (String) -> Unit): Unit = js(
+    """{
+    try {
+        var w = window;
+        if (w.__yoHls) { try { w.__yoHls.destroy(); } catch (e) { } w.__yoHls = null; }
+        var a = w.__yoAudio;
+        if (!a) { a = new Audio(); a.preload = 'none'; w.__yoAudio = a; }
+        a.onplaying = function () { cb('playing'); };
+        a.onwaiting = function () { cb('buffering'); };
+        a.onerror = function () { cb('error'); };
+        a.onpause = function () { cb('idle'); };
+        cb('buffering');
+        var start = function () { var p = a.play(); if (p && p.catch) p.catch(function () { cb('error'); }); };
+        if (!hls || a.canPlayType('application/vnd.apple.mpegurl')) { a.src = url; start(); return; }
+        var go = function () {
+            if (!w.Hls || !w.Hls.isSupported()) { a.src = url; start(); return; }
+            var h = new w.Hls({ liveSyncDurationCount: 3, lowLatencyMode: false });
+            w.__yoHls = h;
+            h.on(w.Hls.Events.ERROR, function (ev, data) { if (data && data.fatal) cb('error'); });
+            h.loadSource(url); h.attachMedia(a); start();
+        };
+        if (w.Hls) { go(); return; }
+        var s = document.createElement('script');
+        s.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js';
+        s.onload = go; s.onerror = function () { a.src = url; start(); };
+        document.head.appendChild(s);
+    } catch (e) { cb('error'); }
+}""",
+)
+
+private fun jsRadioStop(): Unit = js(
+    """{ try { var w = window; if (w.__yoHls) { w.__yoHls.destroy(); w.__yoHls = null; } if (w.__yoAudio) { w.__yoAudio.pause(); w.__yoAudio.removeAttribute('src'); w.__yoAudio.load(); } } catch (e) { } }""",
+)
+
+private fun jsRadioLatency(): Double = js(
+    "(function () { try { var h = window.__yoHls; if (h && typeof h.latency === 'number' && isFinite(h.latency)) return h.latency * 1000; return -1; } catch (e) { return -1; } })()",
+)
+
+actual fun radioPlay(url: String, hls: Boolean, onState: (String) -> Unit) = jsRadioPlay(url, hls, onState)
+actual fun radioStop() = jsRadioStop()
+actual fun radioLatencyMs(): Long? = jsRadioLatency().let { if (it < 0) null else it.toLong() }

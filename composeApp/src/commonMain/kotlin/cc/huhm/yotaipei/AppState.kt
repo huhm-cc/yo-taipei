@@ -56,6 +56,7 @@ sealed class Route {
     data object Notifications : Route()
     data class Admin(val section: String = "overview") : Route()
     data object Nearby : Route()
+    data object Radio : Route()
     data class Plan(val placeId: String?, val name: String? = null, val lat: Double? = null, val lng: Double? = null) : Route()
 }
 
@@ -172,6 +173,99 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
     fun updateAccount(acc: Account) {
         account = acc
         session.accountJson = api.json.encodeToString(Account.serializer(), acc)
+        if (session.token.isNotBlank()) session.rememberAccount(cc.huhm.yotaipei.data.SavedAccount(acc.id, acc.username, acc.displayName, acc.avatarUrl, session.token))
+    }
+
+    /** 背景更新位置（Android 常駐通知；位置只存在手機） */
+    var bgLocation by mutableStateOf(session.get("bg_location") != "0")
+    fun updateBgLocation(v: Boolean) { bgLocation = v; session.put("bg_location", if (v) "1" else "0") }
+
+    // ---------------- UPop Radio ----------------
+    var radioChannel by mutableStateOf<cc.huhm.yotaipei.data.UpChannel?>(null)
+    var radioState by mutableStateOf("idle")
+    var radioSegment by mutableStateOf<cc.huhm.yotaipei.data.UpSegment?>(null)
+    var radioCaption by mutableStateOf<String?>(null)
+
+    fun playRadio(ch: cc.huhm.yotaipei.data.UpChannel) {
+        radioChannel = ch
+        radioSegment = ch.segment
+        radioCaption = null
+        radioState = "buffering"
+        radioPlay(ch.stream, ch.streamFormat == "hls") { st -> radioState = st }
+    }
+
+    fun stopRadio() {
+        radioStop()
+        radioChannel = null
+        radioSegment = null
+        radioCaption = null
+        radioState = "idle"
+    }
+
+    // ---------------- 新版本偵測 ----------------
+    var latestRelease by mutableStateOf<cc.huhm.yotaipei.data.AppRelease?>(null)
+
+    /** 只比較主要版本號（1.2.0），測試版的 -build.N 不算新 */
+    fun isNewer(latest: String, current: String): Boolean {
+        fun parts(v: String) = v.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 } + listOf(0, 0, 0)
+        val a = parts(latest); val b = parts(current)
+        for (i in 0..2) { if (a[i] != b[i]) return a[i] > b[i] }
+        return false
+    }
+
+    fun updateAvailable(): cc.huhm.yotaipei.data.AppRelease? {
+        val r = latestRelease ?: return null
+        if (platformIsWeb() || r.apkUrl == null) return null
+        return r.takeIf { isNewer(it.version, appVersionName()) }
+    }
+
+    /** 檢查新版；manual = 使用者自己按「檢查更新」 */
+    fun checkUpdate(manual: Boolean = false, show: (cc.huhm.yotaipei.data.AppRelease) -> Unit) {
+        if (platformIsWeb()) { if (manual) toast(tr("網頁版永遠是最新版本", "The web version is always up to date")); return }
+        scope.launch {
+            try {
+                latestRelease = api.appLatest()
+                val r = updateAvailable()
+                when {
+                    r != null && (manual || session.get("skip_version") != r.version) -> show(r)
+                    manual -> toast(tr("已經是最新版本（${appVersionName()}）", "You're up to date"))
+                }
+            } catch (e: CancellationException) { throw e } catch (e: Throwable) { if (manual) toast(errorText(e)) }
+        }
+    }
+
+    /** 切換到本機記住的另一個帳號 */
+    fun switchAccount(a: cc.huhm.yotaipei.data.SavedAccount) {
+        session.updateToken(a.token)
+        session.accountJson = null
+        account = null
+        stack.clear()
+        dialog = null
+        tab = Tab.Explore
+        unread = 0
+        scope.launch {
+            try {
+                val me = api.me()
+                updateAccount(me.account)
+                stats = me.stats
+                toast(tr("已切換到 @${me.account.username}", "Switched to @${me.account.username}"))
+                refreshBasics()
+            } catch (e: CancellationException) { throw e } catch (e: Throwable) {
+                // 登入已失效：從清單移除並回到登入畫面
+                session.forgetAccount(a.id)
+                toast(tr("@${a.username} 的登入已過期，請重新登入", "Please sign in to @${a.username} again"))
+            }
+        }
+    }
+
+    /** 新增帳號：保留其他已登入帳號，回到登入畫面 */
+    fun addAccount() {
+        session.updateToken(null)
+        session.accountJson = null
+        account = null
+        stack.clear()
+        dialog = null
+        tab = Tab.Explore
     }
 
     fun signOutLocal() {
@@ -185,7 +279,9 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
 
     fun signOut() {
         scope.launch {
+            val id = account?.id
             runCatching { api.logout() }
+            if (id != null) session.forgetAccount(id)
             signOutLocal()
         }
     }
@@ -225,9 +321,22 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
         waiters.forEach { it(currentLocation()) }
     }
 
+    private var liveAt = 0L
+    private var savedAt = 0L
+
+    /** 持續定位的每一筆更新（只留在本機） */
+    fun onLiveLocation(la: Double, ln: Double) {
+        liveLoc = la to ln
+        liveAt = nowMillis()
+        // 本機記一下，方便下次打開時先用；不會上傳
+        if (liveAt - savedAt > 60_000 && la in 24.6..25.4 && ln in 121.2..122.0) { savedAt = liveAt; session.updateLocation(la, ln) }
+    }
+
     /** 取得位置並更新附近商店；force = 使用者手動要求 */
     fun tickNearby(force: Boolean = false) {
         if (!autoLocate && !force) return
+        val live = liveLoc
+        if (!force && live != null && nowMillis() - liveAt < 120_000) { refreshNearby(live); return }
         requestLocation { _ ->
             val loc = liveLoc
             if (loc == null) { if (!force) autoLocate = false; return@requestLocation }

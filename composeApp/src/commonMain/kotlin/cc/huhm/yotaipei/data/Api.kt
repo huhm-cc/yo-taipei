@@ -29,6 +29,9 @@ import kotlin.coroutines.cancellation.CancellationException
 class ApiException(message: String, val status: Int = 0, val code: String? = null) : Exception(message)
 
 /** 遊台北 API 用戶端（Web 與 Android 共用） */
+const val UPOP = "https://upop.clipy.dev"
+const val UP_OP_HOME = "https://upop.clipy.dev"
+
 class Api(private val session: Session) {
     val json = Json {
         ignoreUnknownKeys = true
@@ -118,6 +121,15 @@ class Api(private val session: Session) {
         return r.readRawBytes()
     }
 
+    // ---------------- UPop Radio（外部 API，不帶本站的登入資訊） ----------------
+    private suspend fun <T> external(url: String, de: DeserializationStrategy<T>): T {
+        val r = try { client.get(url) } catch (e: CancellationException) { throw e } catch (e: Throwable) { throw ApiException(networkMessage(), 0, "network") }
+        if (!r.status.isSuccess()) throw ApiException(if (session.lang == Lang.EN) "Radio is unavailable right now" else "電台暫時連不上，請稍後再試", r.status.value)
+        return json.decodeFromString(de, r.bodyAsText())
+    }
+    suspend fun upopNow() = external("$UPOP/api/v1/now", UpNowAll.serializer())
+    suspend fun upopChannelNow(id: String) = external("$UPOP/api/v1/channels/${id.enc()}/now", UpNowOne.serializer())
+
     // ---------------- 會員 ----------------
     suspend fun register(email: String, username: String, password: String, turnstile: String? = null) =
         send(HttpMethod.Post, "/api/auth/register", AuthResponse.serializer(), body = obj("email" to email, "username" to username, "password" to password, "lang" to session.lang.code, "turnstile" to turnstile))
@@ -170,8 +182,8 @@ class Api(private val session: Session) {
         send(HttpMethod.Post, "/api/places", IdResponse.serializer(), body = obj("name" to name, "marketId" to marketId, "note" to note))
     suspend fun favorite(id: String, on: Boolean) =
         send(if (on) HttpMethod.Post else HttpMethod.Delete, "/api/places/${id.enc()}/favorite", FavoriteResponse.serializer())
-    suspend fun nearbyShops(lat: Double, lng: Double, radius: Int = 500, grp: String? = null, q: String? = null) =
-        send(HttpMethod.Get, "/api/shops/nearby", NearbyShops.serializer(), mapOf("lat" to lat.toString(), "lng" to lng.toString(), "radius" to radius.toString(), "grp" to grp, "q" to q, "limit" to "120"))
+    suspend fun nearbyShops(lat: Double, lng: Double, radius: Int = 500, grp: String? = null, q: String? = null, limit: Int = 120) =
+        send(HttpMethod.Get, "/api/shops/nearby", NearbyShops.serializer(), mapOf("lat" to lat.toString(), "lng" to lng.toString(), "radius" to radius.toString(), "grp" to grp, "q" to q, "limit" to limit.toString()))
     suspend fun searchShops(q: String, lat: Double?, lng: Double?) =
         send(HttpMethod.Get, "/api/shops/search", PlaceList.serializer(), mapOf("q" to q, "lat" to lat?.toString(), "lng" to lng?.toString()))
     suspend fun placeFromLink(text: String) = send(HttpMethod.Post, "/api/shops/from-link", LinkPlace.serializer(), body = obj("url" to text))

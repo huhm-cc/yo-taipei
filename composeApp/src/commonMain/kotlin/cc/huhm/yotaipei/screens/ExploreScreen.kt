@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Store
 import androidx.compose.material.icons.outlined.Storefront
+import androidx.compose.material.icons.outlined.Radio
 import androidx.compose.material.icons.outlined.BeachAccess
 import androidx.compose.material.icons.outlined.Autorenew
 import cc.huhm.yotaipei.ui.Icon
@@ -314,6 +315,7 @@ private fun ToolsGrid(app: AppState) {
     val tools = listOf(
         Tool(Icons.Outlined.Explore, "地圖", "Map", Route.MapView),
         Tool(Icons.Outlined.Storefront, "附近商店", "Nearby shops", Route.Nearby),
+        Tool(Icons.Outlined.Radio, "電台", "Radio", Route.Radio),
         Tool(Icons.Outlined.Collections, "懶人包", "Collections", Route.Themes),
         Tool(Icons.Outlined.Autorenew, "轉盤", "Spin", Route.Wheel),
         Tool(Icons.Outlined.Casino, "抽卡", "Draw", Route.Gacha),

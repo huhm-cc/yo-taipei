@@ -234,6 +234,22 @@ fun SettingsScreen(app: AppState) {
             Hairline(Modifier.padding(start = 16.dp))
             PushSettingRow(app)
             Hairline(Modifier.padding(start = 16.dp))
+            if (cc.huhm.yotaipei.backgroundLocationSupported()) {
+                ListRow(
+                    t("背景更新位置", "Update location in background"),
+                    subtitle = (if (app.bgLocation) t("開啟", "On") else t("關閉", "Off")) + t(" · 位置只存在這支手機，不會上傳", " · stays on this phone, never uploaded"),
+                    onClick = { app.updateBgLocation(!app.bgLocation) },
+                )
+                Hairline(Modifier.padding(start = 16.dp))
+                ListRow(
+                    t("檢查更新", "Check for updates"),
+                    subtitle = t("目前版本 ", "Current version ") + cc.huhm.yotaipei.appVersionName(),
+                    onClick = { app.checkUpdate(manual = true) { r -> app.dialog = { UpdateDialog(app, r) } } },
+                )
+                Hairline(Modifier.padding(start = 16.dp))
+            }
+            ListRow(t("切換帳號", "Switch account"), subtitle = t("目前：@${app.account?.username ?: ""}", "Now: @${app.account?.username ?: ""}"), onClick = { app.dialog = { AccountSwitcherDialog(app) } })
+            Hairline(Modifier.padding(start = 16.dp))
             ListRow(t("登出", "Sign out"), onClick = { app.signOut() })
             Hairline(Modifier.padding(start = 16.dp))
         }
@@ -620,5 +636,35 @@ fun AdAdminScreen(app: AppState) {
                 }
             }
         }
+    }
+}
+
+
+/** 切換帳號：本機記住的帳號一鍵切換，或新增另一個帳號 */
+@Composable
+fun AccountSwitcherDialog(app: AppState) {
+    val c = Yo.colors
+    val current = app.account?.id
+    cc.huhm.yotaipei.ui.DialogFrame(t("切換帳號", "Switch account"), onDismiss = { app.dialog = null }) {
+        app.session.savedAccounts.forEach { a ->
+            Row(
+                Modifier.fillMaxWidth().clickable(enabled = a.id != current) { app.switchAccount(a) }.padding(vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                cc.huhm.yotaipei.ui.Avatar(a.displayName, 36.dp, a.avatarUrl)
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(a.displayName, style = Yo.type.bodyStrong, color = c.text)
+                    Text("@" + a.username, style = Yo.type.small, color = c.textMuted)
+                }
+                if (a.id == current) Text(t("使用中", "Current"), style = Yo.type.label, color = c.good)
+                else Text(t("移除", "Remove"), style = Yo.type.label, color = c.textMuted, modifier = Modifier.clickable { app.session.forgetAccount(a.id) }.padding(6.dp))
+            }
+            cc.huhm.yotaipei.ui.Hairline()
+        }
+        Spacer(Modifier.height(12.dp))
+        cc.huhm.yotaipei.ui.SecondaryButton(t("新增其他帳號", "Add another account"), { app.addAccount() }, Modifier.fillMaxWidth())
+        Spacer(Modifier.height(4.dp))
+        Text(t("帳號只記在這台裝置上，登出的帳號會從清單移除。", "Accounts are remembered on this device only."), style = Yo.type.label, color = c.textMuted)
     }
 }

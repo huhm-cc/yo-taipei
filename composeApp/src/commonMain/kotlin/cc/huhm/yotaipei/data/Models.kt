@@ -1,5 +1,6 @@
 package cc.huhm.yotaipei.data
 
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -691,7 +692,7 @@ data class TicketCreated(val ok: Boolean = true, val id: String = "")
 
 // ---------------- 下載 ----------------
 @Serializable
-data class AppRelease(val version: String = "", val publishedAt: Long = 0, val apkUrl: String? = null, val apkSize: Long = 0, val downloads: Int = 0, val releaseUrl: String = "")
+data class AppRelease(val version: String = "", val publishedAt: Long = 0, val apkUrl: String? = null, val apkSize: Long = 0, val downloads: Int = 0, val releaseUrl: String = "", val notes: String = "")
 
 @Serializable
 data class MailResult(val ok: Boolean = true, val mail: Boolean = false, val already: Boolean = false)
@@ -742,3 +743,42 @@ data class TransitRoute(
 
 @Serializable
 data class RoutePlan(val from: RoutePoint = RoutePoint(), val to: RoutePoint = RoutePoint(), val depart: String = "", val routes: List<TransitRoute> = emptyList())
+
+// ---------------- UPop Radio ----------------
+@Serializable
+data class UpCue(@SerialName("start_ms") val startMs: Long = 0, @SerialName("end_ms") val endMs: Long = 0, val text: String = "")
+
+@Serializable
+data class UpSource(val name: String = "", val url: String = "")
+
+@Serializable
+data class UpSegment(
+    val id: String = "",
+    val kind: String = "",
+    val title: String = "",
+    @SerialName("display_text") val displayText: String = "",
+    @SerialName("start_at") val startAt: String = "",
+    @SerialName("duration_ms") val durationMs: Long = 0,
+    val cues: List<UpCue> = emptyList(),
+    val sources: List<UpSource> = emptyList(),
+)
+
+@Serializable
+data class UpChannel(
+    val id: String,
+    val name: String = "",
+    val lang: String = "",
+    val type: String = "",
+    val stream: String = "",
+    @SerialName("stream_format") val streamFormat: String = "hls",
+    @SerialName("official_stream") val officialStream: Boolean = false,
+    val link: String? = null,
+    val segment: UpSegment? = null,
+    val next: UpSegment? = null,
+)
+
+@Serializable
+data class UpNowAll(@SerialName("server_time") val serverTime: Long = 0, val channels: List<UpChannel> = emptyList())
+
+@Serializable
+data class UpNowOne(@SerialName("server_time") val serverTime: Long = 0, val segment: UpSegment? = null, val next: UpSegment? = null)

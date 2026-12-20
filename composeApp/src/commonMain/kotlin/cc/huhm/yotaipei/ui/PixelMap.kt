@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -103,12 +104,16 @@ fun PixelMap(
     track: List<Pair<Double, Double>> = emptyList(),
     me: Pair<Double, Double>? = null,
     onLocate: (() -> Unit)? = null,
+    /** 地圖移動或縮放後回報中心點、縮放與可視半徑（公尺） */
+    onViewport: ((lat: Double, lng: Double, zoom: Int, radiusM: Int) -> Unit)? = null,
+    /** 數字變了就把地圖移回 centerLat／centerLng（例如按「我的位置」） */
+    recenter: Int = 0,
 ) {
     val c = Yo.colors
     var z by remember { mutableStateOf(zoom.coerceIn(MIN_ZOOM, MAX_ZOOM)) }
     // 中心點（以目前縮放的圖磚座標表示）
-    var cx by remember(centerLat, centerLng) { mutableStateOf(lngToX(centerLng, z - 1)) }
-    var cy by remember(centerLat, centerLng) { mutableStateOf(latToY(centerLat, z - 1)) }
+    var cx by remember(centerLat, centerLng, recenter) { mutableStateOf(lngToX(centerLng, z - 1)) }
+    var cy by remember(centerLat, centerLng, recenter) { mutableStateOf(latToY(centerLat, z - 1)) }
     var selected by remember { mutableStateOf<String?>(null) }
     val density = LocalDensity.current
     val tilePx = with(density) { 256.dp.toPx() }
@@ -158,13 +163,48 @@ fun PixelMap(
             Offset(((lngToX(lng, tz) - left) * tilePx).toFloat(), ((latToY(lat, tz) - top) * tilePx).toFloat())
 
         val markerHit = with(density) { 24.dp.toPx() }
+        val viewportCb = androidx.compose.runtime.rememberUpdatedState(onViewport)
+        LaunchedEffect(w) {
+            androidx.compose.runtime.snapshotFlow { Triple(cx, cy, z) }
+                .collect { (x, y, zz) ->
+                    val cb = viewportCb.value ?: return@collect
+                    kotlinx.coroutines.delay(350)
+                    val lat = yToLat(y, zz - 1)
+                    val lng = xToLng(x, zz - 1)
+                    // 可視範圍對角線一半，換算成公尺
+                    val mPerPx = 156543.03 * kotlin.math.cos(lat * kotlin.math.PI / 180) / (1 shl (zz - 1)) / (tilePx / 256f)
+                    val r = (kotlin.math.sqrt((w * w + h * h).toDouble()) / 2 * mPerPx).toInt()
+                    cb(lat, lng, zz, r)
+                }
+        }
+        var pinch by remember { mutableStateOf(1f) }
         Canvas(
             Modifier.fillMaxSize()
-                .pointerInput(z) {
-                    detectDragGestures { change, drag ->
-                        change.consume()
-                        cx -= drag.x / tilePx
-                        cy -= drag.y / tilePx
+                .pointerInput(Unit) {
+                    // 單指拖曳移動、雙指縮放
+                    detectTransformGestures { _, pan, zoomChange, _ ->
+                        cx -= pan.x / tilePx
+                        cy -= pan.y / tilePx
+                        if (zoomChange != 1f) {
+                            pinch *= zoomChange
+                            if (pinch > 1.45f) { setZoom(z + 1); pinch = 1f }
+                            if (pinch < 0.7f) { setZoom(z - 1); pinch = 1f }
+                        }
+                    }
+                }
+                .pointerInput(Unit) {
+                    // 滑鼠滾輪縮放（網頁版）
+                    awaitPointerEventScope {
+                        var acc = 0f
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            if (ev.type == androidx.compose.ui.input.pointer.PointerEventType.Scroll) {
+                                acc += ev.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                                if (acc <= -1f) { setZoom(z + 1); acc = 0f }
+                                if (acc >= 1f) { setZoom(z - 1); acc = 0f }
+                                ev.changes.forEach { it.consume() }
+                            }
+                        }
                     }
                 }
                 .pointerInput(markers, z, cx, cy) {

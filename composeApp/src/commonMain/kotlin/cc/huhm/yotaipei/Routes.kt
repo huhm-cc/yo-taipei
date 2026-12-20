@@ -89,6 +89,7 @@ object Routes {
             "download" -> RouteTarget(Tab.Me, Route.Download)
             "map" -> RouteTarget(Tab.Explore, Route.MapView)
             "nearby" -> RouteTarget(Tab.Explore, Route.Nearby)
+            "radio" -> RouteTarget(Tab.Explore, Route.Radio)
             "plan" -> when {
                 qs["to"] != null -> RouteTarget(Tab.Transit, Route.Plan(qs["to"]))
                 qs["lat"]?.toDoubleOrNull() != null && qs["lng"]?.toDoubleOrNull() != null -> RouteTarget(Tab.Transit, Route.Plan(null, qs["name"], qs["lat"]!!.toDouble(), qs["lng"]!!.toDouble()))
@@ -154,6 +155,7 @@ object Routes {
         Route.Download -> "/download"
         Route.MapView -> "/map"
         Route.Nearby -> "/nearby"
+        Route.Radio -> "/radio"
         is Route.Plan -> if (route.placeId != null) "/plan?to=${encode(route.placeId)}" else "/plan?" + query(listOfNotNull(route.name?.let { "name" to it }, "lat" to route.lat.toString(), "lng" to route.lng.toString()))
         Route.Changelog -> "/changelog"
         Route.Support -> "/support"

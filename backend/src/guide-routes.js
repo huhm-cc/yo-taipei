@@ -361,6 +361,7 @@ export async function appLatest({ env }) {
         apkSize: apk?.size || 0,
         downloads: apk?.download_count || 0,
         releaseUrl: r.html_url || RELEASES,
+        notes: String(r.body || '').replace(/\r/g, '').slice(0, 1500),
       };
     }
   } catch { /* fall through */ }
