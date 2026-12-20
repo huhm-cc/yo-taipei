@@ -1,8 +1,6 @@
 name: Fill addresses
 
 on:
-  schedule:
-    - cron: '23 * * * *'   # 每小時補一批，直到全部都有地址
   workflow_dispatch:
     inputs:
       skip_points:

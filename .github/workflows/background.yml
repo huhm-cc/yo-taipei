@@ -1,0 +1,78 @@
+# 背景常駐工作：GitHub 的排程常常延遲或不跑，所以改成一個一直接力的工作
+#   - 每分鐘處理 App 排進來的「附近商店」待抓格子
+#   - 每小時補地址（反查＋上網找門牌）、每天新增 5 個地點並檢查歇業
+#   - 跑約 5 小時 40 分後自己再啟動下一輪（公開 repo，不收費）
+# 只寫 Turso，不會打包 APK 或部署網站
+name: Background worker
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 */6 * * *'   # 萬一接力斷掉，排程會再把它叫起來
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: background-worker
+  cancel-in-progress: false
+
+env:
+  TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+  TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+  NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+
+jobs:
+  cells:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Collect queued nearby cells every minute
+        run: |
+          cd backend
+          end=$((SECONDS + 20400))
+          while [ $SECONDS -lt $end ]; do
+            node scripts/fetch-cells.mjs | grep -v "待抓 0 格" || true
+            sleep 60
+          done
+
+  maintenance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Hourly addresses, daily places and closure checks
+        env:
+          SKIP_POINTS: '1'
+          MAX_REVERSE: '2400'
+          MAX_WEB: '200'
+          MAX_CHECK: '150'
+        run: |
+          cd backend
+          end=$((SECONDS + 19800))
+          while [ $SECONDS -lt $end ]; do
+            start=$SECONDS
+            if node scripts/daily-places.mjs | tee /tmp/daily.log | grep -q "今天新增"; then node scripts/check-closed.mjs || true; fi
+            node scripts/fill-addresses.mjs || true
+            node scripts/web-addresses.mjs || true
+            left=$((3600 - (SECONDS - start)))
+            [ $left -gt 0 ] && sleep $left
+          done
+
+  relay:
+    needs: [cells, maintenance]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Start the next round
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST repos/${{ github.repository }}/actions/workflows/background.yml/dispatches -f ref=main
