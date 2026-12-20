@@ -1,5 +1,6 @@
 package cc.huhm.yotaipei.screens
 
+import cc.huhm.yotaipei.ui.DialogFrame
 import androidx.compose.foundation.horizontalScroll
 import cc.huhm.yotaipei.ui.SkylineBanner
 import androidx.compose.foundation.layout.Arrangement
@@ -65,7 +66,10 @@ fun AuthScreen(app: AppState, mode: String = "register", onMode: (String) -> Uni
         busy = true
         scope.launch {
             try {
-                val r = if (mode == "register") app.api.register(email.trim(), username.trim(), password) else app.api.login(email.trim(), password)
+                val r = if (mode == "register") {
+                    val key = app.meta?.features?.turnstileSiteKey ?: runCatching { app.api.meta().features.turnstileSiteKey }.getOrNull()
+                    app.api.register(email.trim(), username.trim(), password, cc.huhm.yotaipei.humanToken(key))
+                } else app.api.login(email.trim(), password)
                 app.onSignedIn(r.account, r.token)
             } catch (e: Throwable) {
                 error = app.errorText(e)
@@ -103,6 +107,8 @@ fun AuthScreen(app: AppState, mode: String = "register", onMode: (String) -> Uni
             PrimaryButton(if (mode == "register") t("建立帳號", "Create account") else t("登入", "Sign in"), { submit() }, Modifier.fillMaxWidth(), enabled = ready, loading = busy)
             if (mode == "register") {
                 Text(t("建立帳號即表示你同意服務條款與隱私權政策。", "By creating an account you agree to the Terms and the Privacy policy."), style = Yo.type.small, color = c.textMuted)
+            } else {
+                TextAction(t("忘記密碼？", "Forgot password?"), { app.dialog = { ForgotDialog(app, email) } }, color = c.textSecondary)
             }
             Row(Modifier.horizontalScroll(rememberScrollState())) {
                 TextAction(t("服務條款", "Terms"), { onOpen("/terms") }, color = c.textSecondary)
@@ -159,6 +165,14 @@ private fun privacySections(): List<Pair<String, String>> = listOf(
         "開啟推播後，我們會保存瀏覽器提供的推播位址與加密金鑰（網頁版），或在 Android 上定期向伺服器查詢新通知。推播內容只包含通知文字，關閉推播或刪除帳號時會一併刪除訂閱。",
         "When you turn on push, we store the push address and encryption keys your browser provides (web), or the Android app checks our server for new notifications. Push messages only contain the notification text. Turning push off or deleting your account removes the subscription.",
     ),
+    t("防機器人與寄信", "Bot protection and email") to t(
+        "網頁版註冊與重設密碼時使用 Cloudflare Turnstile 確認你不是機器人（不會追蹤你瀏覽其他網站）。重設密碼與 Email 確認信透過寄信服務寄出，只用於帳號安全。",
+        "On the web, sign-up and password reset use Cloudflare Turnstile to check you're human (it doesn't track you across sites). Password reset and confirmation emails are sent through an email service and used only for account security.",
+    ),
+    t("地圖", "Maps") to t(
+        "App 內地圖使用 OpenStreetMap 圖磚，經遊台北伺服器轉送，不會把你的位置傳給第三方。",
+        "In-app maps use OpenStreetMap tiles relayed by our server; your location isn't sent to third parties.",
+    ),
     t("檢舉與客服", "Reports and support") to t(
         "你送出的檢舉與客服內容只有官方帳號 @yo.taipei 與管理員看得到，用來處理社群問題與回覆你。",
         "Reports and support requests are only visible to the official @yo.taipei account and admins, and are used to handle community issues and reply to you.",
@@ -194,3 +208,74 @@ private fun termsSections(): List<Pair<String, String>> = listOf(
     ),
     t("條款更新", "Changes") to t("條款更新時會在此頁公告，繼續使用即表示同意更新後的條款。", "We'll post changes on this page; continuing to use the service means you accept them."),
 )
+
+
+@Composable
+private fun ForgotDialog(app: AppState, initial: String) {
+    var email by remember { mutableStateOf(initial.takeIf { it.contains("@") } ?: "") }
+    var busy by remember { mutableStateOf(false) }
+    DialogFrame(t("重設密碼", "Reset password"), { app.dialog = null }) {
+        Text(t("輸入註冊用的 Email，我們會寄一封重設密碼的信給你（30 分鐘內有效）。", "Enter your sign-up email and we'll send a reset link (valid for 30 minutes)."), style = Yo.type.body, color = Yo.colors.textSecondary)
+        Spacer(Modifier.height(12.dp))
+        Field(email, { email = it }, "Email", "name@example.com", keyboardType = androidx.compose.ui.text.input.KeyboardType.Email)
+        Spacer(Modifier.height(16.dp))
+        PrimaryButton(t("寄送重設信", "Send reset link"), {
+            busy = true
+            app.act {
+                try {
+                    val key = app.meta?.features?.turnstileSiteKey ?: runCatching { app.api.meta().features.turnstileSiteKey }.getOrNull()
+                    val r = app.api.forgotPassword(email.trim(), cc.huhm.yotaipei.humanToken(key))
+                    app.dialog = null
+                    app.toast(if (r.mail) app.tr("如果這個 Email 有註冊，重設信已寄出，請到信箱收信", "If that email is registered, a reset link is on its way") else app.tr("寄信服務還沒開通，請到客服中心聯絡我們", "Email isn't set up yet — please contact support"))
+                } finally { busy = false }
+            }
+        }, Modifier.fillMaxWidth(), enabled = email.contains("@"), loading = busy)
+    }
+}
+
+/** 從信中的連結打開：/reset-password?token=… */
+@Composable
+fun ResetPasswordScreen(app: AppState, token: String, onDone: () -> Unit) {
+    val c = Yo.colors
+    var pw by remember { mutableStateOf("") }
+    var pw2 by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(t("設定新密碼", "Set a new password"), style = Yo.type.display, color = c.text)
+        Field(pw, { pw = it }, t("新密碼", "New password"), t("至少 8 個字元", "At least 8 characters"), password = true)
+        Field(pw2, { pw2 = it }, t("再輸入一次", "Repeat"), "", password = true)
+        if (pw2.isNotEmpty() && pw != pw2) Text(t("兩次輸入的密碼不同", "Passwords don't match"), style = Yo.type.small, color = c.bad)
+        PrimaryButton(t("儲存新密碼", "Save"), {
+            busy = true
+            app.act {
+                try {
+                    app.api.resetPassword(token, pw)
+                    app.toast(app.tr("密碼已更新，請用新密碼登入", "Password updated. Sign in with your new password"))
+                    onDone()
+                } finally { busy = false }
+            }
+        }, Modifier.fillMaxWidth(), enabled = pw.length >= 8 && pw == pw2, loading = busy)
+    }
+}
+
+/** 從信中的連結打開：/verify-email?token=… */
+@Composable
+fun VerifyEmailScreen(app: AppState, token: String, onDone: () -> Unit) {
+    val c = Yo.colors
+    var state by remember { mutableStateOf("loading") }
+    androidx.compose.runtime.LaunchedEffect(token) {
+        state = runCatching { app.api.verifyEmail(token) }.fold({ "ok" }, { "fail" })
+        if (state == "ok") app.account?.let { app.updateAccount(it.copy(emailVerified = true)) }
+    }
+    Column(Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Text(
+            when (state) {
+                "ok" -> t("Email 已確認", "Email confirmed")
+                "fail" -> t("連結無效或已過期", "This link is invalid or expired")
+                else -> t("確認中…", "Confirming…")
+            },
+            style = Yo.type.display, color = c.text,
+        )
+        if (state != "loading") PrimaryButton(t("繼續", "Continue"), onDone, Modifier.fillMaxWidth())
+    }
+}

@@ -1,5 +1,8 @@
 // 遊台北 service worker：離線快取（先網路、失敗再用快取）＋推播通知
-const CACHE = 'yotaipei-v3';
+const CACHE = 'yotaipei-v4';
+const API_CACHE = 'yotaipei-api-v1';
+// 離線時仍可查看：求助卡、緊急資訊、退稅、城市誌、夜市、設施、收藏、店家清單與地圖圖磚
+const OFFLINE_API = /^\/api\/(meta|sos|shopping|magazine|night-markets|themes|facilities|favorites|places|weather|tiles)\b/;
 const SHELL = ['/', '/index.html', '/styles.css', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/favicon.png'];
 
 self.addEventListener('install', (event) => {
@@ -9,7 +12,7 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
+    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== API_CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()),
   );
 });
 
@@ -17,7 +20,26 @@ self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) return;
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname.startsWith('/api/')) {
+    if (!OFFLINE_API.test(url.pathname)) return;
+    // 先網路、失敗用快取（地圖圖磚先用快取）
+    const tileFirst = url.pathname.startsWith('/api/tiles/');
+    event.respondWith((async () => {
+      const cache = await caches.open(API_CACHE);
+      if (tileFirst) { const hit = await cache.match(req); if (hit) return hit; }
+      try {
+        const res = await fetch(req);
+        if (res.ok) cache.put(req, res.clone()).catch(() => {});
+        return res;
+      } catch (e) {
+        const hit = await cache.match(req, { ignoreVary: true });
+        if (hit) return hit;
+        throw e;
+      }
+    })());
+    return;
+  }
   const isPage = req.mode === 'navigate';
   event.respondWith(
     fetch(req)

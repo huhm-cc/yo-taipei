@@ -380,3 +380,29 @@ export async function appLatest({ env }) {
   releaseMemo = { val, exp: Date.now() + (val.version ? 600_000 : 60_000) };
   return val;
 }
+
+// ---------------- 地圖圖磚代理（OpenStreetMap，Cloudflare 快取 7 天） ----------------
+export async function tile({ env, params }) {
+  const z = Number(params.z);
+  const x = Number(params.x);
+  const y = Number(String(params.y).replace(/\.png$/, ''));
+  const max = 2 ** z;
+  if (!Number.isInteger(z) || z < 3 || z > 19 || !Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0 || x >= max || y >= max) {
+    return new Response('bad tile', { status: 400 });
+  }
+  const key = new Request(`https://yotaipei.tiles/${z}/${x}/${y}.png`);
+  const cache = globalThis.caches?.default;
+  if (cache) {
+    const hit = await cache.match(key).catch(() => null);
+    if (hit) return hit;
+  }
+  const res = await (env.__fetch || fetch)(`https://tile.openstreetmap.org/${z}/${x}/${y}.png`, {
+    headers: { 'User-Agent': 'YoTaipei/2.5 (+https://yotp.huhm.cc/about)', Referer: 'https://yotp.huhm.cc/' },
+  });
+  if (!res.ok) return new Response('tile unavailable', { status: 503 });
+  const out = new Response(res.body, {
+    headers: { 'content-type': 'image/png', 'cache-control': 'public, max-age=604800', 'access-control-allow-origin': '*' },
+  });
+  if (cache) await cache.put(key, out.clone()).catch(() => {});
+  return out;
+}

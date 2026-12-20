@@ -50,6 +50,7 @@ sealed class Route {
     data object AdAdmin : Route()
     data object About : Route()
     data object Download : Route()
+    data object MapView : Route()
     data class Metro(val tab: String = "arrivals") : Route()
     data object Changelog : Route()
     data object Support : Route()
@@ -132,6 +133,18 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
                 throw e
             } catch (e: Throwable) {
                 toast(errorText(e))
+                reportError(e)
+            }
+        }
+    }
+
+    /** 非 API 錯誤（程式例外）回報給後端，方便修 bug */
+    fun reportError(e: Throwable) {
+        if (e is cc.huhm.yotaipei.data.ApiException) return
+        val msg = (e::class.simpleName ?: "Error") + ": " + (e.message ?: "") + "\n" + e.stackTraceToString().take(1500)
+        scope.launch {
+            runCatching {
+                api.logError(if (platformIsWeb()) "web" else "android", appVersionName(), Routes.pathOf(tab, stack.lastOrNull(), explore), msg)
             }
         }
     }

@@ -358,3 +358,5 @@ class NotificationWorker(ctx: Context, params: androidx.work.WorkerParameters) :
         }
     }
 }
+
+actual fun requestHumanToken(siteKey: String, cb: (String?) -> Unit) = cb(null)

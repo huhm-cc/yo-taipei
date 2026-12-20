@@ -259,3 +259,34 @@ private object WebPush : PushController {
 
 @Composable
 actual fun rememberPushController(): PushController = WebPush
+
+// ---------------- Cloudflare Turnstile（隱藏式） ----------------
+private fun jsTurnstile(key: String, cb: (String) -> Unit) {
+    js("""(function (key, cb) {
+        function run() {
+            try {
+                var el = document.getElementById('ts-box');
+                if (!el) { el = document.createElement('div'); el.id = 'ts-box'; el.style.position = 'fixed'; el.style.left = '0'; el.style.bottom = '0'; el.style.zIndex = '-1'; document.body.appendChild(el); }
+                if (window.__tsId !== undefined) { try { turnstile.remove(window.__tsId); } catch (e) { } }
+                var done = false;
+                var timer = setTimeout(function () { if (!done) { done = true; cb(''); } }, 15000);
+                window.__tsId = turnstile.render(el, {
+                    sitekey: key,
+                    callback: function (tok) { if (!done) { done = true; clearTimeout(timer); cb(tok); } },
+                    'error-callback': function () { if (!done) { done = true; clearTimeout(timer); cb(''); } }
+                });
+            } catch (e) { cb(''); }
+        }
+        if (window.turnstile) run();
+        else {
+            var s = document.createElement('script');
+            s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+            s.async = true;
+            s.onload = run;
+            s.onerror = function () { cb(''); };
+            document.head.appendChild(s);
+        }
+    })(key, cb)""")
+}
+
+actual fun requestHumanToken(siteKey: String, cb: (String?) -> Unit) = jsTurnstile(siteKey) { cb(it.ifEmpty { null }) }

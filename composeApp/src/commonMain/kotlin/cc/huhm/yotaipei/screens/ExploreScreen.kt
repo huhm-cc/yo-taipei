@@ -1,5 +1,8 @@
 package cc.huhm.yotaipei.screens
 
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Train
+import androidx.compose.material.icons.outlined.Explore
 import cc.huhm.yotaipei.ui.SkylineBanner
 import cc.huhm.yotaipei.ui.PixelCard
 import androidx.compose.foundation.Canvas
@@ -292,6 +295,7 @@ private fun ToolsGrid(app: AppState) {
     val c = Yo.colors
     val l = lang()
     val tools = listOf(
+        Tool(Icons.Outlined.Explore, "地圖", "Map", Route.MapView),
         Tool(Icons.Outlined.Collections, "懶人包", "Collections", Route.Themes),
         Tool(Icons.Outlined.Autorenew, "轉盤", "Spin", Route.Wheel),
         Tool(Icons.Outlined.Casino, "抽卡", "Draw", Route.Gacha),
@@ -300,6 +304,8 @@ private fun ToolsGrid(app: AppState) {
         Tool(Icons.Outlined.Map, "AI 行程", "AI plan", Route.Planner),
         Tool(Icons.Outlined.BeachAccess, "雨天", "Rain plan", Route.Rain),
         Tool(Icons.Outlined.MyLocation, "附近設施", "Facilities", Route.Facility("toilet")),
+        Tool(Icons.Outlined.Train, "捷運即時", "Metro live", Route.Metro()),
+        Tool(Icons.Outlined.Download, "下載 App", "Get the app", Route.Download),
     )
     Column(Modifier.padding(horizontal = 12.dp)) {
         tools.chunked(4).forEach { row ->

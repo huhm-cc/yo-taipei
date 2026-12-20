@@ -174,7 +174,22 @@ fun SettingsScreen(app: AppState) {
         Segmented(listOf("light" to t("淺色", "Light"), "dark" to t("深色", "Dark")), if (app.session.dark) "dark" else "light", { app.session.updateDark(it == "dark") }, Modifier.padding(horizontal = 16.dp).fillMaxWidth())
         SectionHeader(t("帳號", "Account"))
         Column {
-            ListRow(t("Email", "Email"), subtitle = app.account?.email)
+            ListRow(
+                t("Email", "Email"),
+                subtitle = (app.account?.email ?: "") + if (app.account?.emailVerified == true) t("（已確認）", " (confirmed)") else t("（尚未確認，點這裡重寄確認信）", " (not confirmed — tap to resend)"),
+                onClick = if (app.account?.emailVerified == true) null else ({
+                    app.act {
+                        val r = app.api.resendVerify()
+                        app.toast(
+                            when {
+                                r.already -> app.tr("Email 已經確認過了", "Already confirmed")
+                                r.mail -> app.tr("確認信已寄出，請到信箱收信", "Confirmation email sent")
+                                else -> app.tr("寄信服務還沒開通", "Email isn't set up yet")
+                            },
+                        )
+                    }
+                }),
+            )
             Hairline(Modifier.padding(start = 16.dp))
             ListRow(t("變更密碼", "Change password"), onClick = { app.dialog = { PasswordDialog(app) } })
             Hairline(Modifier.padding(start = 16.dp))

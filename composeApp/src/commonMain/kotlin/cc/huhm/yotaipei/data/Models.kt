@@ -22,6 +22,7 @@ data class Account(
     val lang: String = "zh",
     val isAdmin: Boolean = false,
     val verified: Boolean = false,
+    val emailVerified: Boolean = false,
     val createdAt: Long = 0,
 )
 
@@ -56,7 +57,7 @@ data class AreaRef(val id: String, val nameZh: String, val nameEn: String)
 data class ThemeRef(val id: String, val titleZh: String, val titleEn: String, val count: Int = 0)
 
 @Serializable
-data class Features(val ai: Boolean = false, val aiModel: String = "", val cwa: Boolean = false, val tdx: Boolean = false, val metro: Boolean = false)
+data class Features(val ai: Boolean = false, val aiModel: String = "", val cwa: Boolean = false, val tdx: Boolean = false, val metro: Boolean = false, val mail: Boolean = false, val turnstileSiteKey: String = "")
 
 @Serializable
 data class Meta(
@@ -704,3 +705,6 @@ data class LostItems(val source: String = "", val items: List<LostItem> = emptyL
 // ---------------- 下載 ----------------
 @Serializable
 data class AppRelease(val version: String = "", val publishedAt: Long = 0, val apkUrl: String? = null, val apkSize: Long = 0, val downloads: Int = 0, val releaseUrl: String = "")
+
+@Serializable
+data class MailResult(val ok: Boolean = true, val mail: Boolean = false, val already: Boolean = false)

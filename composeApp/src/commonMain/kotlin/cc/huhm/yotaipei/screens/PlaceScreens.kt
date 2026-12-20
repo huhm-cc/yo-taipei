@@ -114,6 +114,16 @@ fun PlaceDetailScreen(app: AppState, id: String) {
                 SecondaryButton(t("地圖", "Map"), { openMap(p.lat, p.lng, p.name + " " + (p.address ?: "")) }, icon = Icons.Outlined.Map)
                 SecondaryButton(t("分享", "Share"), { shareText("${p.name}\n${p.address ?: ""}\n${mapUrl(p.lat, p.lng, p.name + " " + (p.address ?: ""))}") }, icon = Icons.Outlined.Share)
             }
+            val plat = p.lat
+            val plng = p.lng
+            if (plat != null && plng != null) {
+                cc.huhm.yotaipei.ui.PixelMap(
+                    app.api, plat, plng,
+                    listOf(cc.huhm.yotaipei.ui.MapMarker(p.id, plat, plng, p.name, onClick = { openMap(plat, plng, p.name + " " + (p.address ?: "")) })),
+                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(200.dp),
+                    zoom = 17,
+                )
+            }
             val desc = l.pick(p.descZh, p.descEn)
             val spokenName = placeName(p)
             if (desc.isNotBlank()) {

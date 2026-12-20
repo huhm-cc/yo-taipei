@@ -142,6 +142,7 @@ fun FacilityScreen(app: AppState, initial: String) {
     var accessible by remember { mutableStateOf(false) }
     var family by remember { mutableStateOf(false) }
     var openNow by remember { mutableStateOf(false) }
+    var asMap by remember { mutableStateOf(false) }
     val loc = app.currentLocation()
     val extra = buildMap {
         if (type == "toilet" && accessible) put("accessible", "1")
@@ -157,6 +158,7 @@ fun FacilityScreen(app: AppState, initial: String) {
         Spacer(Modifier.height(8.dp))
         ChipRow {
             if (loc == null) Chip(t("使用目前位置", "Use my location"), false, { app.requestLocation() })
+            Chip(t("地圖", "Map"), asMap, { asMap = !asMap })
             Chip(t("現在有開", "Open now"), openNow, { openNow = !openNow })
             if (type == "toilet") {
                 Chip(t("無障礙廁所", "Accessible"), accessible, { accessible = !accessible })
@@ -166,7 +168,20 @@ fun FacilityScreen(app: AppState, initial: String) {
         Spacer(Modifier.height(8.dp))
         Box(Modifier.weight(1f)) {
             Loaded(h) { r ->
-                LazyColumn(Modifier.fillMaxSize()) {
+                val withGeo = r.items.filter { it.lat != null && it.lng != null }
+                if (asMap && withGeo.isNotEmpty()) {
+                    val first = withGeo.first()
+                    cc.huhm.yotaipei.ui.PixelMap(
+                        app.api,
+                        loc?.first ?: first.lat!!, loc?.second ?: first.lng!!,
+                        withGeo.map { f -> cc.huhm.yotaipei.ui.MapMarker(f.id, f.lat!!, f.lng!!, f.name, onClick = { openMap(f.lat, f.lng, f.name + " " + (f.address ?: "")) }) },
+                        Modifier.fillMaxSize().padding(16.dp),
+                        zoom = 16,
+                        me = loc,
+                        onLocate = { app.requestLocation() },
+                    )
+                } else LazyColumn(Modifier.fillMaxSize()) {
+                    if (asMap) item { Text(t("這類設施的資料沒有座標，只能用清單看", "These don't have coordinates, showing the list"), style = Yo.type.small, color = c.textMuted, modifier = Modifier.padding(16.dp)) }
                     r.note?.let { n -> item { Text(n, style = Yo.type.small, color = c.textSecondary, modifier = Modifier.padding(16.dp)) } }
                     if (r.items.isEmpty() && r.note == null) item { EmptyState(t("附近沒有找到", "Nothing found nearby")) }
                     items(r.items, key = { it.id }) { f ->

@@ -61,6 +61,7 @@ const routes = [
   ['POST', '/api/threads/:id/report', threads.reportThread],
 
   ['GET', '/api/app/latest', guide.appLatest],
+  ['GET', '/api/tiles/:z/:x/:y', guide.tile],
   ['POST', '/api/auth/forgot', security.forgotPassword],
   ['POST', '/api/auth/reset', security.resetPassword],
   ['POST', '/api/auth/verify-email', security.verifyEmail],

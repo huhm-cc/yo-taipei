@@ -82,6 +82,25 @@ data class ChangeEntry(val version: String, val date: String, val titleZh: Strin
 
 val CHANGELOG = listOf(
     ChangeEntry(
+        "2.5", "2026-12-20", "像素地圖、忘記密碼與更安全", "Pixel map, password reset and safety",
+        listOf(
+            "新增像素風地圖 /map：附近店家景點、公廁等設施都能在地圖上看，店家頁也有小地圖",
+            "按「地圖」會用店名＋地址直接打開 Google 地圖上的真實地點",
+            "忘記密碼可以寄信重設，註冊後可確認 Email",
+            "網頁版註冊加上 Cloudflare Turnstile 防機器人，發文有頻率限制",
+            "串文圖片改存 Cloudflare，上限提高到 5MB",
+            "沒有網路時也能看求助卡、緊急資訊、設施與收藏",
+        ),
+        listOf(
+            "New pixel map at /map: nearby places and facilities on a map, plus a mini map on each place",
+            "Map buttons open the real place in Google Maps by name and address",
+            "Reset your password by email; confirm your email after signing up",
+            "Cloudflare Turnstile on web sign-up and rate limits on posting",
+            "Thread images now stored on Cloudflare, up to 5MB",
+            "Help card, emergency info, facilities and saved places work offline",
+        ),
+    ),
+    ChangeEntry(
         "2.4", "2026-12-20", "下載頁與捷運即時資料", "Download page and live metro data",
         listOf(
             "新增 /download 下載頁：Android APK、iPhone 與電腦安裝方式，Android 會提示是否有新版",

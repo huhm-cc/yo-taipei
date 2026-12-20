@@ -68,7 +68,15 @@ fun App() {
     val startPath = remember { Routes.normalize(startRaw) }
     // 未登入時：公開頁面（關於、更新紀錄、客服、條款）或登入／註冊
     var publicPath by remember { mutableStateOf(startPath.takeIf { it in Routes.PUBLIC && it != "/signin" && it != "/signup" }) }
-    var authMode by remember { mutableStateOf(if (startPath == "/signin") "login" else "register") }
+    var authMode by remember { mutableStateOf(if (startPath == "/signin" || startPath == "/reset-password") "login" else "register") }
+    // 信件連結：/reset-password?token=… 與 /verify-email?token=…
+    var tokenPage by remember {
+        mutableStateOf(
+            Routes.queryOf(startRaw)["token"]?.let { tk ->
+                when (startPath) { "/reset-password" -> "reset" to tk; "/verify-email" -> "verify" to tk; else -> null }
+            },
+        )
+    }
 
     LaunchedEffect(Unit) {
         if (session.loggedIn) {
@@ -91,7 +99,8 @@ fun App() {
 
     // 網址列跟著畫面走
     val top = app.stack.lastOrNull()
-    LaunchedEffect(session.loggedIn, app.tab, top, publicPath, authMode, app.explore) {
+    LaunchedEffect(session.loggedIn, app.tab, top, publicPath, authMode, app.explore, tokenPage) {
+        if (tokenPage != null) return@LaunchedEffect
         val path = when {
             sharedTrip != null && !session.loggedIn -> return@LaunchedEffect
             session.loggedIn -> Routes.pathOf(app.tab, top, app.explore)
@@ -128,6 +137,11 @@ fun App() {
         Box(Modifier.fillMaxSize().background(c.bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
             when {
                 sharedTrip != null && !session.loggedIn -> TripPublicScreen(app, sharedTrip)
+                tokenPage != null -> {
+                    val (kind, tk) = tokenPage!!
+                    if (kind == "reset") ResetPasswordScreen(app, tk) { tokenPage = null; authMode = "login"; setPath("/signin", replace = true) }
+                    else VerifyEmailScreen(app, tk) { tokenPage = null; setPath("/", replace = true) }
+                }
                 !session.loggedIn && publicPath != null -> PublicShell(app, publicPath!!, onClose = { publicPath = null }, onOpen = { publicPath = it })
                 !session.loggedIn -> AuthScreen(app, authMode, onMode = { authMode = it }, onOpen = { publicPath = it })
                 else -> MainShell(app)
@@ -272,6 +286,7 @@ private fun ContentHost(app: AppState) {
                 Route.AdAdmin -> AdAdminScreen(app)
                 Route.About -> AboutScreen(app)
                 Route.Download -> DownloadScreen(app)
+                Route.MapView -> MapScreen(app)
                 is Route.Metro -> MetroScreen(app, route.tab)
                 Route.Changelog -> ChangelogScreen()
                 Route.Support -> SupportScreen(app)
@@ -315,6 +330,7 @@ private fun routeTitle(app: AppState, route: Route): String = when (route) {
     Route.AdAdmin -> t("刊登審核", "Review listings")
     Route.About -> t("關於遊台北", "About")
     Route.Download -> t("下載 App", "Get the app")
+    Route.MapView -> t("地圖", "Map")
     is Route.Metro -> t("捷運即時", "Metro live")
     Route.Changelog -> t("更新紀錄", "Changelog")
     Route.Support -> t("客服中心", "Support")

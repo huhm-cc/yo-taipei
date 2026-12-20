@@ -319,3 +319,44 @@ private fun LostPane(app: AppState) {
         }
     }
 }
+
+// ======================================================================
+//  像素地圖：附近的店家景點（/map）
+// ======================================================================
+@Composable
+fun MapScreen(app: AppState) {
+    val c = Yo.colors
+    val loc = app.currentLocation()
+    var grp by remember { mutableStateOf<String?>(null) }
+    val center = loc ?: (25.0478 to 121.5170) // 沒有定位時以台北車站為中心
+    val params = buildMap<String, String?> {
+        put("lat", center.first.toString())
+        put("lng", center.second.toString())
+        put("radius", "2500")
+        put("limit", "120")
+        grp?.let { put("grp", it) }
+    }
+    val h = rememberLoad(app, params) { app.api.places(params) }
+    LaunchedEffect(Unit) { if (loc == null) app.requestLocation() }
+    Column(Modifier.fillMaxSize()) {
+        ChipRow(Modifier.padding(vertical = 8.dp)) {
+            Chip(t("全部", "All"), grp == null, { grp = null })
+            Chip(t("美食", "Food"), grp == "food", { grp = "food" })
+            Chip(t("景點", "Sights"), grp == "sight", { grp = "sight" })
+            Chip(t("購物", "Shopping"), grp == "shop", { grp = "shop" })
+            Chip(t("住宿", "Stay"), grp == "stay", { grp = "stay" })
+        }
+        val items = h.data?.items.orEmpty().filter { it.lat != null && it.lng != null }
+        Box(Modifier.weight(1f).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+            cc.huhm.yotaipei.ui.PixelMap(
+                app.api, center.first, center.second,
+                items.map { p -> cc.huhm.yotaipei.ui.MapMarker(p.id, p.lat!!, p.lng!!, p.name, onClick = { app.navigate(Route.PlaceDetail(p.id)) }) },
+                Modifier.fillMaxSize(),
+                zoom = 16,
+                me = loc,
+                onLocate = { app.requestLocation() },
+            )
+            if (h.loading) Text(t("載入中…", "Loading…"), style = Yo.type.small, color = c.textSecondary, modifier = Modifier.align(Alignment.TopStart).padding(12.dp))
+        }
+    }
+}

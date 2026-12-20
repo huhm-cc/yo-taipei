@@ -60,6 +60,7 @@ class Api(private val session: Session) {
                 this.method = method
                 query.forEach { (k, v) -> if (!v.isNullOrBlank()) parameter(k, v) }
                 header("X-Lang", session.lang.code)
+                header("X-Client", if (cc.huhm.yotaipei.platformIsWeb()) "web" else "android")
                 if (session.token.isNotBlank()) header(HttpHeaders.Authorization, "Bearer ${session.token}")
                 if (body != null) setBody(TextContent(json.encodeToString(JsonElement.serializer(), body), ContentType.Application.Json))
             }
@@ -118,8 +119,15 @@ class Api(private val session: Session) {
     }
 
     // ---------------- 會員 ----------------
-    suspend fun register(email: String, username: String, password: String) =
-        send(HttpMethod.Post, "/api/auth/register", AuthResponse.serializer(), body = obj("email" to email, "username" to username, "password" to password, "lang" to session.lang.code))
+    suspend fun register(email: String, username: String, password: String, turnstile: String? = null) =
+        send(HttpMethod.Post, "/api/auth/register", AuthResponse.serializer(), body = obj("email" to email, "username" to username, "password" to password, "lang" to session.lang.code, "turnstile" to turnstile))
+
+    suspend fun forgotPassword(email: String, turnstile: String?) = send(HttpMethod.Post, "/api/auth/forgot", MailResult.serializer(), body = obj("email" to email, "turnstile" to turnstile))
+    suspend fun resetPassword(token: String, password: String) = send(HttpMethod.Post, "/api/auth/reset", OkResponse.serializer(), body = obj("token" to token, "password" to password))
+    suspend fun verifyEmail(token: String) = send(HttpMethod.Post, "/api/auth/verify-email", OkResponse.serializer(), body = obj("token" to token))
+    suspend fun resendVerify() = send(HttpMethod.Post, "/api/auth/resend-verify", MailResult.serializer())
+    suspend fun logError(platform: String, version: String, path: String, message: String) =
+        send(HttpMethod.Post, "/api/log", OkResponse.serializer(), body = obj("platform" to platform, "version" to version, "path" to path, "message" to message))
 
     suspend fun login(login: String, password: String) =
         send(HttpMethod.Post, "/api/auth/login", AuthResponse.serializer(), body = obj("login" to login, "password" to password))

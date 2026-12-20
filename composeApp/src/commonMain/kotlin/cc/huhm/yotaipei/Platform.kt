@@ -79,3 +79,13 @@ interface PushController {
 
 @Composable
 expect fun rememberPushController(): PushController
+
+/** Cloudflare Turnstile（只有網頁版）；Android 直接回傳 null */
+expect fun requestHumanToken(siteKey: String, cb: (String?) -> Unit)
+
+suspend fun humanToken(siteKey: String?): String? {
+    if (siteKey.isNullOrBlank() || !platformIsWeb()) return null
+    return kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+        requestHumanToken(siteKey) { token -> if (cont.isActive) cont.resumeWith(Result.success(token)) }
+    }
+}
