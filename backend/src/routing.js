@@ -41,5 +41,7 @@ export async function probe({ env, url }) {
   const q = url.searchParams.get('q') || '';
   const resp = await fetch(`${MAAS}?${q}`, { headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'accept-encoding': 'gzip' }, signal: AbortSignal.timeout(20_000) });
   if (!resp.ok) return { status: resp.status, body: (await resp.text()).slice(0, 3000) };
-  return shape(await readBody(resp));
+  const d = await readBody(resp);
+  if (url.searchParams.get('full')) return d?.data?.routes?.[Number(url.searchParams.get('full')) - 1] ?? d;
+  return shape(d);
 }
