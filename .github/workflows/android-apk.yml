@@ -9,6 +9,11 @@ on:
       - 'database/**'
       - '**.md'
   workflow_dispatch:
+    inputs:
+      release_version:
+        description: '正式版版本號（例如 1.0.0）；留空 = 測試版'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -30,7 +35,9 @@ jobs:
       YOTAIPEI_KEY_PASSWORD: ${{ secrets.YOTAIPEI_KEY_PASSWORD }}
       # APK 內建的 API 位址（Repository variables → YOTAIPEI_API_BASE）
       API_BASE: ${{ vars.YOTAIPEI_API_BASE }}
-      VERSION_NAME: 2.2.${{ github.run_number }}
+      # 正式版：手動執行並填版本號；平常推送 main 建置的是測試版（不會成為「最新版本」）
+      RELEASE_VERSION: ${{ inputs.release_version }}
+      VERSION_NAME: ${{ inputs.release_version != '' && inputs.release_version || format('1.0.0-build.{0}', github.run_number) }}
     steps:
       - uses: actions/checkout@v4
 
@@ -78,17 +85,27 @@ jobs:
           path: dist/*.apk
           if-no-files-found: error
 
-      - name: Publish GitHub Release
+      - name: Publish official release
+        if: env.RELEASE_VERSION != ''
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VERSION_NAME }}
-          name: 遊台北 YoTaipei v${{ env.VERSION_NAME }}
+          name: 遊台北 YoTaipei ${{ env.VERSION_NAME }} 正式版
           files: dist/*.apk
           make_latest: true
+          prerelease: false
+          body_path: release-notes.md
+
+      - name: Publish test build
+        if: env.RELEASE_VERSION == ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: 遊台北 YoTaipei 測試版 build ${{ github.run_number }}
+          files: dist/*.apk
+          make_latest: false
+          prerelease: true
           body: |
-            遊台北 YoTaipei Android 安裝檔（自動建置）
+            自動建置的測試版（不是正式版）。一般使用者請下載「最新版本」的正式版。
 
             - Commit：${{ github.sha }}
-            - API：${{ vars.YOTAIPEI_API_BASE || 'https://yotaipei.pages.dev' }}
-
-            下載下方的 `.apk`，在手機上允許「安裝未知來源應用程式」即可安裝。

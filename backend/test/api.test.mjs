@@ -725,3 +725,21 @@ test('security: turnstile, forgot/reset password via mail, email verification, c
   assert.equal((await call('POST', '/api/log', { body: { platform: 'web', message: 'boom', path: '/x' } })).status, 200);
   delete env.RESEND_API_KEY; delete env.TURNSTILE_SECRET; delete env.__fetch;
 });
+
+test('profile: avatar upload is accepted, foreign or fake URLs are rejected, location and website saved', async () => {
+  const a = (await call('POST', '/api/auth/register', { headers: { ip: '8.8.8.1' }, body: { email: 'pic@example.com', username: 'pic_user', password: 'password-1' } })).data.token;
+  const b = (await call('POST', '/api/auth/register', { headers: { ip: '8.8.8.2' }, body: { email: 'pic2@example.com', username: 'pic_user2', password: 'password-1' } })).data.token;
+  const png = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  const up = await call('POST', '/api/uploads', { token: a, body: { dataUrl: png } });
+  assert.equal(up.status, 200, JSON.stringify(up.data));
+  const ok = await call('PUT', '/api/me', { token: a, body: { avatarUrl: up.data.url, location: '大安區', website: 'example.com' } });
+  assert.equal(ok.status, 200, JSON.stringify(ok.data));
+  assert.equal(ok.data.account.avatarUrl, `/api/uploads/${up.data.id}`);
+  assert.equal(ok.data.account.website, 'https://example.com');
+  assert.equal((await call('PUT', '/api/me', { token: b, body: { avatarUrl: up.data.url } })).status, 400);
+  assert.equal((await call('PUT', '/api/me', { token: a, body: { avatarUrl: 'https://evil.example/x.png' } })).status, 400);
+  const prof = await call('GET', '/api/users/pic_user');
+  assert.equal(prof.data.profile.avatarUrl, `/api/uploads/${up.data.id}`);
+  assert.equal(prof.data.profile.location, '大安區');
+  assert.equal((await call('PUT', '/api/me', { token: a, body: { avatarUrl: null } })).data.account.avatarUrl, null);
+});

@@ -204,7 +204,7 @@ export async function updateMe({ request, db, env }) {
   if (body.avatarUrl !== undefined) {
     const v = body.avatarUrl ? String(body.avatarUrl) : '';
     // 只接受自己上傳到遊台北的圖片
-    const m = v.match(/\/api\/uploads\/(img_[A-Za-z0-9_-]+)$/);
+    const m = v.match(/\/api\/uploads\/(img[-_][A-Za-z0-9_-]+)$/);
     if (v && !m) throw bad('頭像圖片不正確');
     if (m) {
       const up = await db.first('SELECT id FROM uploads WHERE id = ? AND account_id = ?', [m[1], acc.id]);

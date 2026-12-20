@@ -45,6 +45,12 @@ expect fun rememberImagePicker(onResult: (String?) -> Unit): () -> Unit
 @Composable
 expect fun rememberAvatarPicker(onResult: (String?) -> Unit): () -> Unit
 
+/**
+ * 從 data URL 裁出正方形並壓縮：left/top 是佔原圖寬／高的比例，size 是正方形邊長佔原圖寬的比例。
+ * 回傳 JPEG data URL（約 200KB 以內）；失敗回傳 null。
+ */
+expect fun cropImageDataUrl(dataUrl: String, left: Float, top: Float, size: Float, outPx: Int, cb: (String?) -> Unit)
+
 /** 取得目前位置；結果 (lat, lng) 或 null（拒絕／失敗） */
 @Composable
 expect fun rememberLocationRequester(onResult: (Pair<Double, Double>?) -> Unit): () -> Unit

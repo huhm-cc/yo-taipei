@@ -82,7 +82,22 @@ data class ChangeEntry(val version: String, val date: String, val titleZh: Strin
 
 val CHANGELOG = listOf(
     ChangeEntry(
-        "2.6", "2026-12-20", "新 logo 與個人資料", "New logo and profiles",
+        "1.0.0", "2026-12-20", "正式版", "First official release",
+        listOf(
+            "遊台北第一個正式版，網頁版與 Android 同步上線",
+            "頭像可以拖曳、縮放裁切，大檔案自動壓縮",
+            "修正：上傳頭像時出現「頭像圖片不正確」",
+            "之前的測試版更新內容整理在下方",
+        ),
+        listOf(
+            "The first official release of YoTaipei on web and Android",
+            "Drag and zoom to crop your profile photo; large files are compressed automatically",
+            "Fixed: \"invalid avatar image\" when uploading a photo",
+            "Earlier beta updates are listed below",
+        ),
+    ),
+    ChangeEntry(
+        "0.8", "2026-12-20", "新 logo 與個人資料", "New logo and profiles",
         listOf(
             "遊台北有了自己的像素 logo：磚紅底上的台北 101",
             "個人資料可以換頭像，加上所在地與個人網站，串文、通知都會顯示頭像",
@@ -97,7 +112,7 @@ val CHANGELOG = listOf(
         ),
     ),
     ChangeEntry(
-        "2.5", "2026-12-20", "像素地圖、忘記密碼與更安全", "Pixel map, password reset and safety",
+        "0.7", "2026-12-20", "像素地圖、忘記密碼與更安全", "Pixel map, password reset and safety",
         listOf(
             "新增像素風地圖 /map：附近店家景點、公廁等設施都能在地圖上看，店家頁也有小地圖",
             "按「地圖」會用店名＋地址直接打開 Google 地圖上的真實地點",
@@ -116,7 +131,7 @@ val CHANGELOG = listOf(
         ),
     ),
     ChangeEntry(
-        "2.4", "2026-12-20", "下載頁", "Download page",
+        "0.6", "2026-12-20", "下載頁", "Download page",
         listOf(
             "新增 /download 下載頁：Android APK、iPhone 與電腦安裝方式，Android 會提示是否有新版",
         ),
@@ -125,7 +140,7 @@ val CHANGELOG = listOf(
         ),
     ),
     ChangeEntry(
-        "2.3", "2026-12-20", "正式網域與搜尋", "New domain and search",
+        "0.5", "2026-12-20", "正式網域與搜尋", "New domain and search",
         listOf(
             "正式網址改為 yotp.huhm.cc，舊網址會自動轉過來",
             "每個店家、夜市、城市誌與設施頁都有自己的標題與說明，Google 搜尋得到",
@@ -140,7 +155,7 @@ val CHANGELOG = listOf(
         ),
     ),
     ChangeEntry(
-        "2.2", "2026-12-20", "官方帳號、通知與獨立網址", "Official account, notifications and links",
+        "0.4", "2026-12-20", "官方帳號、通知與獨立網址", "Official account, notifications and links",
         listOf(
             "官方帳號 @yo.taipei 上線，官方與認證帳號會顯示藍勾勾",
             "串文可以檢舉；官方可隱藏、刪除串文，管理會員與認證",
@@ -159,12 +174,12 @@ val CHANGELOG = listOf(
         ),
     ),
     ChangeEntry(
-        "2.1", "2026-12-20", "全平台像素風", "Pixel look everywhere",
+        "0.3", "2026-12-20", "全平台像素風", "Pixel look everywhere",
         listOf("全部文字改用俐方體 11 號", "階梯直角框、硬邊陰影與點陣圖示", "首頁與登入頁的台北天際線，夜間模式是夜市燈火"),
         listOf("Cubic 11 pixel font everywhere", "Stepped corners, hard shadows and pixel icons", "Taipei skyline on Explore and sign-in, night-market colors in dark mode"),
     ),
     ChangeEntry(
-        "2.0", "2026-12-20", "帳號、店家資料庫與串文", "Accounts, places and threads",
+        "0.2", "2026-12-20", "帳號、店家資料庫與串文", "Accounts, places and threads",
         listOf(
             "Email＋使用者名稱＋密碼註冊，可刪除帳號",
             "585 筆台北店家景點，營業中、商圈、捷運線、預算與無障礙篩選",
@@ -183,7 +198,7 @@ val CHANGELOG = listOf(
         ),
     ),
     ChangeEntry(
-        "1.0", "2026-12-19", "第一版", "First release",
+        "0.1", "2026-12-19", "第一版", "First release",
         listOf("探索 12 區景點美食住宿", "AI 行程（NVIDIA Nemotron）", "中央氣象署天氣每 10 分鐘更新", "店家免費刊登"),
         listOf("Explore 12 districts", "AI itineraries (NVIDIA Nemotron)", "CWA weather every 10 minutes", "Free business listings"),
     ),
@@ -200,7 +215,7 @@ fun ChangelogScreen() {
         items(CHANGELOG, key = { it.version }) { e ->
             YoCard(Modifier.fillMaxWidth()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Tag("v${e.version}", tone = c.accent)
+                    Tag(if (e.version.startsWith("0.")) t("測試版 ", "Beta ") + e.version else "v${e.version}", tone = if (e.version.startsWith("0.")) c.textMuted else c.accent)
                     Spacer(Modifier.width(8.dp))
                     Text(e.date, style = Yo.type.small, color = c.textMuted)
                 }

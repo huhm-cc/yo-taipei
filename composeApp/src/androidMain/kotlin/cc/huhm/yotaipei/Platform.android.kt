@@ -374,3 +374,27 @@ class NotificationWorker(ctx: Context, params: androidx.work.WorkerParameters) :
 }
 
 actual fun requestHumanToken(siteKey: String, cb: (String?) -> Unit) = cb(null)
+
+
+actual fun cropImageDataUrl(dataUrl: String, left: Float, top: Float, size: Float, outPx: Int, cb: (String?) -> Unit) {
+    val result = runCatching {
+        val b64 = dataUrl.substringAfter("base64,")
+        val bytes = Base64.decode(b64, Base64.DEFAULT)
+        val src = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@runCatching null
+        val side = (size * src.width).toInt().coerceIn(1, minOf(src.width, src.height))
+        val x = (left * src.width).toInt().coerceIn(0, src.width - side)
+        val y = (top * src.height).toInt().coerceIn(0, src.height - side)
+        val cropped = Bitmap.createBitmap(src, x, y, side, side)
+        val scaled = Bitmap.createScaledBitmap(cropped, outPx, outPx, true)
+        var q = 88
+        var out: ByteArray
+        do {
+            val bos = ByteArrayOutputStream()
+            scaled.compress(Bitmap.CompressFormat.JPEG, q, bos)
+            out = bos.toByteArray()
+            q -= 10
+        } while (out.size > 200_000 && q >= 30)
+        "data:image/jpeg;base64," + Base64.encodeToString(out, Base64.NO_WRAP)
+    }.getOrNull()
+    cb(result)
+}

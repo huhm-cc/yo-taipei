@@ -302,3 +302,34 @@ private fun jsTurnstile(key: String, cb: (String) -> Unit) {
 }
 
 actual fun requestHumanToken(siteKey: String, cb: (String?) -> Unit) = jsTurnstile(siteKey) { cb(it.ifEmpty { null }) }
+
+
+// ---------------- 頭像裁切 ----------------
+private fun jsCrop(dataUrl: String, l: Double, t: Double, s: Double, out: Int, cb: (String) -> Unit) {
+    js("""(function (dataUrl, l, t, s, out, cb) {
+        try {
+            var img = new Image();
+            img.onload = function () {
+                try {
+                    var w = img.naturalWidth, h = img.naturalHeight;
+                    var side = s * w;
+                    var sx = Math.max(0, Math.min(w - side, l * w));
+                    var sy = Math.max(0, Math.min(h - side, t * h));
+                    var c = document.createElement('canvas');
+                    c.width = out; c.height = out;
+                    var g = c.getContext('2d');
+                    g.imageSmoothingQuality = 'high';
+                    g.drawImage(img, sx, sy, side, side, 0, 0, out, out);
+                    var q = 0.88, d = c.toDataURL('image/jpeg', q);
+                    while (d.length > 270000 && q > 0.3) { q -= 0.1; d = c.toDataURL('image/jpeg', q); }
+                    cb(d);
+                } catch (e) { cb(''); }
+            };
+            img.onerror = function () { cb(''); };
+            img.src = dataUrl;
+        } catch (e) { cb(''); }
+    })(dataUrl, l, t, s, out, cb)""")
+}
+
+actual fun cropImageDataUrl(dataUrl: String, left: Float, top: Float, size: Float, outPx: Int, cb: (String?) -> Unit) =
+    jsCrop(dataUrl, left.toDouble(), top.toDouble(), size.toDouble(), outPx) { cb(it.ifEmpty { null }) }

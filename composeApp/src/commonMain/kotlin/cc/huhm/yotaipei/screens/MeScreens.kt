@@ -149,11 +149,22 @@ fun EditProfileScreen(app: AppState) {
     var avatar by remember { mutableStateOf(acc?.avatarUrl) }
     var uploading by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    val picker = cc.huhm.yotaipei.rememberAvatarPicker { data ->
+    // 選圖 → 裁切／縮放 → 壓縮成 512px → 上傳
+    val picker = cc.huhm.yotaipei.rememberImagePicker { data ->
         if (data != null) {
-            uploading = true
-            app.act {
-                try { avatar = app.api.upload(data).url } finally { uploading = false }
+            app.dialog = {
+                cc.huhm.yotaipei.ui.AvatarCropper(data, onCancel = { app.dialog = null }) { rect ->
+                    app.dialog = null
+                    uploading = true
+                    cc.huhm.yotaipei.cropImageDataUrl(data, rect.left, rect.top, rect.size, 512) { cropped ->
+                        if (cropped == null) {
+                            uploading = false
+                            app.toast(app.tr("裁切失敗，換一張試試", "Couldn't crop this image"))
+                        } else app.act {
+                            try { avatar = app.api.upload(cropped).url } finally { uploading = false }
+                        }
+                    }
+                }
             }
         }
     }
@@ -166,7 +177,7 @@ fun EditProfileScreen(app: AppState) {
                 if (avatar != null) TextAction(t("移除頭像", "Remove photo"), { avatar = null }, color = c.textSecondary)
             }
         }
-        Text(t("任何大小的照片都可以，會自動裁成正方形並壓縮。", "Any photo works — it is cropped square and compressed automatically."), style = Yo.type.small, color = c.textMuted)
+        Text(t("選好照片後可以拖曳、縮放調整範圍，太大的檔案會自動壓縮。", "After picking a photo you can drag and zoom to frame it; large files are compressed automatically."), style = Yo.type.small, color = c.textMuted)
         Field(name, { name = it.take(30) }, t("顯示名稱", "Display name"))
         Text("@${acc?.username ?: ""}", style = Yo.type.small, color = c.textMuted)
         Field(bio, { bio = it.take(160) }, t("自我介紹", "Bio"), t("說說你自己，最多 160 字", "A little about you"), singleLine = false, minLines = 3)
