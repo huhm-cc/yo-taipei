@@ -2,7 +2,7 @@
 // 需要 OPENFUN_TOKEN（https://data.openfun.tw/user 免費申請）。來源標示：CC-BY 歐噴資料庫, Metro.Taipei
 import { bad, HttpError } from './util.js';
 
-const BASE = 'https://metro-taipei.api.openfun.app';
+const BASES = ['https://metro-taipei.api.openfun.app', 'https://metro-taipei.api.openfun.dev'];
 const memo = new Map();
 
 async function openfun(env, path, ttlMs) {
@@ -11,9 +11,21 @@ async function openfun(env, path, ttlMs) {
   }
   const hit = memo.get(path);
   if (hit && hit.exp > Date.now()) return hit.val;
-  const res = await (env.__fetch || fetch)(BASE + path, { headers: { Authorization: `Bearer ${env.OPENFUN_TOKEN}`, Accept: 'application/json' } });
-  if (!res.ok) {
-    throw new HttpError(502, `台北捷運資料暫時無法取得（${res.status}）`, 'upstream');
+  let res = null;
+  const statuses = [];
+  for (const base of BASES) {
+    try {
+      res = await (env.__fetch || fetch)(base + path, { headers: { Authorization: `Bearer ${env.OPENFUN_TOKEN}`, Accept: 'application/json', 'User-Agent': 'yotaipei (yotp.huhm.cc)' } });
+      statuses.push(res.status);
+      if (res.ok) break;
+    } catch (e) {
+      statuses.push('err');
+      res = null;
+    }
+  }
+  if (!res || !res.ok) {
+    // 用 503（Cloudflare 會把 502 換成自己的錯誤頁）
+    throw new HttpError(503, `台北捷運資料暫時無法取得（${statuses.join('/')}）`, 'upstream');
   }
   const val = await res.json();
   memo.set(path, { val, exp: Date.now() + ttlMs });
