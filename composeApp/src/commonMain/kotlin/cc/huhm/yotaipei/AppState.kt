@@ -186,12 +186,23 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
     var radioSegment by mutableStateOf<cc.huhm.yotaipei.data.UpSegment?>(null)
     var radioCaption by mutableStateOf<String?>(null)
 
+    /** 目前實際在播的網址（音樂時段會換成音樂串流） */
+    var radioSourceUrl: String? = null
+
     fun playRadio(ch: cc.huhm.yotaipei.data.UpChannel) {
         radioChannel = ch
         radioSegment = ch.segment
         radioCaption = null
         radioState = "buffering"
+        radioSourceUrl = ch.stream
         radioPlay(ch.stream, ch.streamFormat == "hls") { st -> radioState = st }
+    }
+
+    /** 切換播放來源（同一個就不動） */
+    fun switchRadioSource(url: String, hls: Boolean) {
+        if (radioChannel == null || radioSourceUrl == url) return
+        radioSourceUrl = url
+        radioPlay(url, hls) { st -> radioState = st }
     }
 
     fun stopRadio() {
@@ -199,6 +210,7 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
         radioChannel = null
         radioSegment = null
         radioCaption = null
+        radioSourceUrl = null
         radioState = "idle"
     }
 

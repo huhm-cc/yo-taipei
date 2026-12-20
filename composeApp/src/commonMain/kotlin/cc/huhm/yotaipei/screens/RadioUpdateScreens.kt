@@ -145,6 +145,16 @@ fun RadioTicker(app: AppState) {
                     if (r.serverTime > 0) serverOffset = r.serverTime - nowMillis()
                     if (r.segment != null) app.radioSegment = r.segment
                     next = r.next
+                    // 音樂時段：伺服器沒有語音，改播音樂串流；結束後切回電台
+                    if (!ch.officialStream) {
+                        val music = r.segment?.takeIf { it.kind == "music" }?.sources?.firstOrNull { it.url.isNotBlank() }?.url
+                        if (music != null) {
+                            app.switchRadioSource(if (music.startsWith("/")) cc.huhm.yotaipei.data.UPOP + music else music, false)
+                            app.api.upopPing(ch.id)
+                        } else {
+                            app.switchRadioSource(ch.stream, ch.streamFormat == "hls")
+                        }
+                    }
                 } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { }
             }
             delay(10_000)

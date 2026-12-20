@@ -127,6 +127,8 @@ class Api(private val session: Session) {
         if (!r.status.isSuccess()) throw ApiException(if (session.lang == Lang.EN) "Radio is unavailable right now" else "電台暫時連不上，請稍後再試", r.status.value)
         return json.decodeFromString(de, r.bodyAsText())
     }
+    /** 音樂時段沒有請求 HLS，定期碰一下讓頻道知道有人在聽 */
+    suspend fun upopPing(id: String) { runCatching { client.get("$UPOP/hls/${id.enc()}/live.m3u8").bodyAsText() } }
     suspend fun upopNow() = external("$UPOP/api/v1/now", UpNowAll.serializer())
     suspend fun upopChannelNow(id: String) = external("$UPOP/api/v1/channels/${id.enc()}/now", UpNowOne.serializer())
 
