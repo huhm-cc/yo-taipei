@@ -78,6 +78,53 @@ if (!SKIP_POINTS && shops.length + places.length) {
     if (table === 'shops') shops = left; else places = left;
   }
   console.log(`門牌比對補了 ${updates.length} 筆`);
+
+  // 2b) 還是沒有的：用最近的有名字道路（200 公尺內）寫成「某某路（附近）」，區名取最近的門牌
+  const roads = new Map();
+  for (const city of CITIES) {
+    const q = `[out:json][timeout:600][maxsize:1073741824];area["name"="${city}"]["admin_level"="4"]->.a;way(area.a)["highway"]["name"];out geom tags;`;
+    let els = [];
+    for (let i = 1; i <= 3; i++) {
+      try { els = await overpass(q, fetch, 700_000); if (els.length) break; } catch (e) { console.warn(`${city} 道路第 ${i} 次失敗：${e.message.slice(0, 120)}`); await new Promise((r) => setTimeout(r, 30_000 * i)); }
+    }
+    for (const w of els) {
+      const name = w.tags?.name;
+      if (!name || !Array.isArray(w.geometry)) continue;
+      for (const g of w.geometry) {
+        const k = key(g.lat, g.lon);
+        if (!roads.has(k)) roads.set(k, []);
+        roads.get(k).push({ la: g.lat, ln: g.lon, name, city });
+      }
+    }
+    console.log(`✔ ${city} 道路 ${els.length} 條`);
+  }
+  const before = updates.length;
+  const areaOf = (la, ln) => {
+    const gx = Math.floor(la * 500), gy = Math.floor(ln * 500);
+    for (let r = 0; r <= 4; r++) for (let i = -r; i <= r; i++) for (let j = -r; j <= r; j++) {
+      const p = (grid.get(`${gx + i}:${gy + j}`) || []).find((x) => x.t['addr:district']);
+      if (p) return p.t;
+    }
+    return null;
+  };
+  for (const [table, rows] of [['shops', shops], ['places', places]]) {
+    const left = [];
+    for (const r of rows) {
+      const gx = Math.floor(r.lat * 500), gy = Math.floor(r.lng * 500);
+      let best = null, bd = 1e9;
+      for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const p of roads.get(`${gx + i}:${gy + j}`) || []) {
+        const d = dm(r.lat, r.lng, p.la, p.ln);
+        if (d < bd) { bd = d; best = p; }
+      }
+      if (best && bd <= 200) {
+        const t = areaOf(r.lat, r.lng);
+        const dist = t?.['addr:district'] || '';
+        updates.push([table, r.id, `${t?.['addr:city'] || best.city}${dist}${best.name}（附近）`, DISTRICT_BY_ZH[dist] || null]);
+      } else left.push(r);
+    }
+    if (table === 'shops') shops = left; else places = left;
+  }
+  console.log(`道路比對補了 ${updates.length - before} 筆`);
 }
 
 async function flush() {
