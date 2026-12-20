@@ -291,7 +291,7 @@ fun RoutePlanScreen(app: AppState, target: Route.Plan) {
             plan != null -> {
                 val routes = plan!!.routes
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(t("${plan!!.depart} 出發 · ${routes.size} 種走法", "Leaving ${plan!!.depart} · ${routes.size} options"), style = Yo.type.small, color = c.textSecondary)
+                    Text(t("${routes.size} 種走法，點一下看詳細路線", "${routes.size} options"), style = Yo.type.small, color = c.textSecondary)
                     routes.forEachIndexed { i, r -> RouteSummaryCard(r, i == selected) { selected = i } }
                 }
                 routes.getOrNull(selected)?.let { r ->
