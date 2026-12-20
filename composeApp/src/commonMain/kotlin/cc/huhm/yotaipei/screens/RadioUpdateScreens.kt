@@ -137,13 +137,17 @@ fun RadioTicker(app: AppState) {
     val ch = app.radioChannel ?: return
     var serverOffset by remember(ch.id) { mutableStateOf(0L) }
     var next by remember(ch.id) { mutableStateOf<UpSegment?>(null) }
+    // 最近看過的段落：聲音比伺服器慢，字幕要從「正在聽到的那一段」找
+    val seen = remember(ch.id) { mutableListOf<UpSegment>() }
+    fun rememberSeg(seg: UpSegment?) { if (seg != null && seen.none { it.id == seg.id }) { seen.add(seg); if (seen.size > 8) seen.removeAt(0) } }
     LaunchedEffect(ch.id) {
         while (true) {
             run {
                 try {
                     val r = app.api.upopChannelNow(ch.id)
                     if (r.serverTime > 0) serverOffset = r.serverTime - nowMillis()
-                    if (r.segment != null) app.radioSegment = r.segment
+                    rememberSeg(r.segment); rememberSeg(r.next)
+                    if (app.radioSegment == null && r.segment != null) app.radioSegment = r.segment
                     next = r.next
                     // 音樂時段：伺服器沒有語音，改播音樂串流；結束後切回電台
                     if (!ch.officialStream) {
@@ -165,9 +169,8 @@ fun RadioTicker(app: AppState) {
             // 最準：播放器回報「現在播到節目時間的哪一刻」（HLS PROGRAM-DATE-TIME）
             // 拿不到（例如音樂串流）才用伺服器時間減掉延遲估算
             val t = cc.huhm.yotaipei.radioProgramTimeMs() ?: (nowMillis() + serverOffset - (radioLatencyMs() ?: 8_000L))
-            var seg = app.radioSegment
-            val n = next
-            if (n != null && (isoToMillis(n.startAt) ?: Long.MAX_VALUE) <= t) { app.radioSegment = n; seg = n }
+            val seg = seen.lastOrNull { (isoToMillis(it.startAt) ?: Long.MAX_VALUE) <= t } ?: app.radioSegment
+            if (seg != null && seg.id != app.radioSegment?.id) app.radioSegment = seg
             app.radioCaption = currentCue(seg, t)
             delay(150)
         }
