@@ -64,6 +64,15 @@ export async function throttle(db, key, limit, windowMs) {
   if (Math.random() < 0.05) db.execute('DELETE FROM auth_attempts WHERE created_at < ?', [t - 86_400_000]).catch(() => {});
 }
 
+/** 只檢查不記錄（搭配 recordAttempt：只有真的註冊成功／密碼打錯才算一次） */
+export async function checkThrottle(db, key, limit, windowMs) {
+  const row = await db.first('SELECT COUNT(*) AS n FROM auth_attempts WHERE key = ? AND created_at > ?', [key, now() - windowMs]);
+  if ((row?.n || 0) >= limit) throw tooMany('嘗試次數太多，請稍後再試');
+}
+export async function recordAttempt(db, key) {
+  await db.execute('INSERT INTO auth_attempts (key, created_at) VALUES (?, ?)', [key, now()]).catch(() => {});
+}
+
 export function clientIp(request) {
   return request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'local';
 }
@@ -93,7 +102,8 @@ export async function register({ request, db, env }) {
   const official = isOfficial(username);
   if (looksOfficial(username) && !(official && officialEmails(env).includes(email))) throw bad('這個使用者名稱保留給官方帳號', 'username_taken');
   validatePassword(password);
-  await throttle(db, `reg:${clientIp(request)}`, 10, 3600_000);
+  // 只算成功註冊的帳號數（打錯、驗證失敗都不算），避免同一個 IP 大量開帳號
+  await checkThrottle(db, `reg2:${clientIp(request)}`, 20, 3600_000);
   await verifyHuman(request, env, body.turnstile);
   const exists = await db.first('SELECT email, username FROM accounts WHERE email = ? OR username = ?', [email, username]);
   if (exists) {
@@ -110,6 +120,7 @@ export async function register({ request, db, env }) {
     [id, email, username, official ? '遊台北 YoTaipei' : username, '', hash, salt, ITERATIONS, lang, official ? 1 : 0, official ? 1 : 0, t, t],
   );
   const token = await createSession(db, id, request);
+  await recordAttempt(db, `reg2:${clientIp(request)}`);
   const row = await db.first('SELECT * FROM accounts WHERE id = ?', [id]);
   sendVerifyEmail(db, env, row, new URL(request.url).origin).catch(() => {});
   return { token, account: publicAccount(row, env) };
@@ -120,12 +131,16 @@ export async function login({ request, db, env }) {
   const ident = String(body.login || body.email || '').trim();
   const password = String(body.password || '');
   if (!ident || !password) throw bad('請輸入帳號與密碼');
-  await throttle(db, `login:${clientIp(request)}`, 30, 900_000);
-  await throttle(db, `login:${ident.toLowerCase()}`, 10, 900_000);
+  // 只有密碼打錯才算一次，正常登入不受限制
+  const ipKey = `loginfail:${clientIp(request)}`;
+  const idKey = `loginfail:${ident.toLowerCase()}`;
+  await checkThrottle(db, ipKey, 50, 900_000);
+  await checkThrottle(db, idKey, 15, 900_000);
   const row = await db.first('SELECT * FROM accounts WHERE email = ? OR username = ?', [ident.toLowerCase(), ident]);
-  if (!row) throw unauthorized('帳號或密碼不正確');
+  const fail = async () => { await recordAttempt(db, ipKey); await recordAttempt(db, idKey); throw unauthorized('帳號或密碼不正確'); };
+  if (!row) await fail();
   const hash = await pbkdf2(password, row.pass_salt, row.pass_iter);
-  if (!timingSafeEqual(hash, row.pass_hash)) throw unauthorized('帳號或密碼不正確');
+  if (!timingSafeEqual(hash, row.pass_hash)) await fail();
   if (row.banned_at) throw forbidden('這個帳號已被停權');
   const token = await createSession(db, row.id, request);
   db.execute('UPDATE accounts SET last_seen = ? WHERE id = ?', [now(), row.id]).catch(() => {});
