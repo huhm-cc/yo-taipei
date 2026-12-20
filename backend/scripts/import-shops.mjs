@@ -18,9 +18,15 @@ for (const city of CITIES) {
   for (const [g, sel] of Object.entries(GROUPS)) {
     const q = `[out:json][timeout:300][maxsize:536870912];area["name"="${city}"]["admin_level"="4"]->.a;(${sel});out center tags;`;
     let els = [];
-    for (let attempt = 1; attempt <= 3; attempt++) {
-      try { els = await overpass(q, fetch, 320_000); break; } catch (e) { console.warn(`${city}/${g} 第 ${attempt} 次失敗：${e.message}`); await new Promise((r) => setTimeout(r, 20_000 * attempt)); }
+    let ok = false;
+    for (let attempt = 1; attempt <= 5 && !ok; attempt++) {
+      try {
+        els = await overpass(q, fetch, 600_000);
+        ok = els.length > 0;
+        if (!ok) throw new Error('沒有資料（可能是伺服器忙碌）');
+      } catch (e) { console.warn(`${city}/${g} 第 ${attempt} 次失敗：${e.message}`); await new Promise((r) => setTimeout(r, 30_000 * attempt)); }
     }
+    if (!ok) { console.warn(`✘ ${city} ${g}：放棄，下次再補`); continue; }
     const rows = els.map((e) => elementToShop(e, t)).filter(Boolean);
     for (let i = 0; i < rows.length; i += 150) await db.many(rows.slice(i, i + 150).map(upsertStatement));
     total += rows.length;
