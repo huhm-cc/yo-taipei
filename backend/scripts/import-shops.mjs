@@ -1,0 +1,31 @@
+// 把大台北所有商家（OSM）匯入 Turso 的 shops 資料表；可重複執行（會更新既有資料）
+// 用法：TURSO_DATABASE_URL=… TURSO_AUTH_TOKEN=… node scripts/import-shops.mjs
+import { createDb } from '../src/turso.js';
+import { overpass, elementToShop, upsertStatement } from '../src/osm-poi.js';
+
+const db = createDb({ TURSO_DATABASE_URL: process.env.TURSO_DATABASE_URL, TURSO_AUTH_TOKEN: process.env.TURSO_AUTH_TOKEN });
+const CITIES = (process.env.CITIES || '臺北市,新北市').split(',');
+const GROUPS = {
+  shop: 'nwr(area.a)["name"]["shop"];',
+  food: 'nwr(area.a)["name"]["amenity"~"^(restaurant|cafe|fast_food|bar|pub|food_court|ice_cream|biergarten|nightclub|karaoke_box)$"];',
+  service: 'nwr(area.a)["name"]["amenity"~"^(pharmacy|bank|clinic|dentist|doctors|hospital|post_office|cinema|theatre|marketplace|bureau_de_change|veterinary|car_rental|bicycle_rental|internet_cafe|library|fuel|arts_centre|community_centre|place_of_worship|kindergarten|driving_school|money_transfer|public_bath|spa)$"];nwr(area.a)["name"]["healthcare"];nwr(area.a)["name"]["office"~"^(travel_agent|estate_agent|insurance|telecommunication)$"];',
+  leisure: 'nwr(area.a)["name"]["tourism"~"^(hotel|hostel|guest_house|motel|apartment|museum|gallery|attraction|viewpoint|zoo|theme_park|aquarium|information)$"];nwr(area.a)["name"]["leisure"~"^(fitness_centre|sports_centre|park|amusement_arcade|escape_game|bowling_alley|water_park|swimming_pool|playground|garden|stadium|dance|sauna)$"];nwr(area.a)["name"]["craft"];',
+};
+
+const t = Date.now();
+let total = 0;
+for (const city of CITIES) {
+  for (const [g, sel] of Object.entries(GROUPS)) {
+    const q = `[out:json][timeout:300][maxsize:536870912];area["name"="${city}"]["admin_level"="4"]->.a;(${sel});out center tags;`;
+    let els = [];
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try { els = await overpass(q, fetch, 320_000); break; } catch (e) { console.warn(`${city}/${g} 第 ${attempt} 次失敗：${e.message}`); await new Promise((r) => setTimeout(r, 20_000 * attempt)); }
+    }
+    const rows = els.map((e) => elementToShop(e, t)).filter(Boolean);
+    for (let i = 0; i < rows.length; i += 150) await db.many(rows.slice(i, i + 150).map(upsertStatement));
+    total += rows.length;
+    console.log(`✔ ${city} ${g}：${rows.length} 筆`);
+  }
+}
+const n = (await db.first('SELECT COUNT(*) AS n FROM shops'))?.n;
+console.log(`本次寫入 ${total} 筆，資料庫共 ${n} 筆商家`);

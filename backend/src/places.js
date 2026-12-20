@@ -4,6 +4,7 @@ import { requireAccount, currentAccount } from './auth.js';
 import { isOpenAt } from './hours.js';
 import { AREAS, THEMES, NIGHT_MARKETS, SHELTERS } from './guides.js';
 import { getStations } from './transit.js';
+import { searchShopRows, promoteShop, getShopRow } from './shops.js';
 
 export const REPORT_KINDS = ['open', 'closed', 'queue_long', 'queue_short', 'cash_only', 'mobile_pay', 'queue_online', 'queue_onsite', 'closure'];
 
@@ -138,6 +139,8 @@ function filterFromUrl(url) {
   return f;
 }
 
+export async function stationsFor(env) { return stationsMaybe(env, true); }
+
 async function stationsMaybe(env, need) {
   if (!need) return null;
   try { return await getStations(env); } catch { return null; }
@@ -155,6 +158,12 @@ export async function listPlaces({ db, env, url }) {
   const stations = await stationsMaybe(env, true);
   const ctx = { stations, t };
   let rows = (await loadPlaces(db)).filter((r) => matchesFilter(r, f, ctx));
+  if (f.q && offset === 0) {
+    // 搜尋時也找全台北商家資料庫
+    const seen = new Set(rows.map((r) => r.name));
+    const extra = (await searchShopRows(db, f.q, 60).catch(() => [])).filter((r) => !seen.has(r.name) && matchesFilter(r, f, ctx));
+    rows = rows.concat(extra);
+  }
   if (hasLoc) {
     rows = rows.map((r) => ({ r, d: distanceM(lat, lng, r.lat, r.lng) }));
     if (radius) rows = rows.filter((x) => x.d !== null && x.d <= radius);
@@ -195,7 +204,7 @@ async function reportSummary(db, placeId) {
 }
 
 export async function getPlace({ db, env, params, request, url }) {
-  const r = (await loadPlaces(db)).find((x) => x.id === params.id) || (await db.first('SELECT * FROM places WHERE id = ?', [params.id]));
+  const r = (await loadPlaces(db)).find((x) => x.id === params.id) || (await db.first('SELECT * FROM places WHERE id = ?', [params.id])) || (await getShopRow(db, params.id));
   if (!r) throw notFound('找不到這個地點');
   const lat = Number(url.searchParams.get('lat'));
   const lng = Number(url.searchParams.get('lng'));
@@ -285,6 +294,7 @@ export async function reportPlace({ db, env, request, params }) {
   const note = body.note ? String(body.note).trim().slice(0, 120) : null;
   if (kind === 'closure' && !note) throw bad('請說明公休或營業時間的變動');
   assertClean(note);
+  await promoteShop(db, params.id);
   const place = await db.first('SELECT id FROM places WHERE id = ?', [params.id]);
   if (!place) throw notFound('找不到這個地點');
   const t = now();
@@ -331,6 +341,7 @@ export async function listFavorites({ db, env, request }) {
 
 export async function addFavorite({ db, env, request, params }) {
   const acc = await requireAccount(request, db, env);
+  if (await promoteShop(db, params.id)) invalidatePlaces();
   const p = await db.first('SELECT id FROM places WHERE id = ?', [params.id]);
   if (!p) throw notFound('找不到這個地點');
   await db.execute('INSERT OR IGNORE INTO favorites (account_id, place_id, created_at) VALUES (?, ?, ?)', [acc.id, params.id, now()]);

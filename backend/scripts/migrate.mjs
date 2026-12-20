@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createDb, splitSql } from '../src/turso.js';
 
-const SCHEMA_VERSION = '5';
+const SCHEMA_VERSION = '6';
 const env = { TURSO_DATABASE_URL: process.env.TURSO_DATABASE_URL, TURSO_AUTH_TOKEN: process.env.TURSO_AUTH_TOKEN };
 if (!env.TURSO_DATABASE_URL) {
   console.error('請先設定環境變數 TURSO_DATABASE_URL（與 TURSO_AUTH_TOKEN）');

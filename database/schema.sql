@@ -318,3 +318,36 @@ CREATE TABLE IF NOT EXISTS client_errors (
   created_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_client_errors_time ON client_errors(created_at);
+
+-- 全台北商家（OSM 匯入、附近即時抓取、使用者貼上地圖連結）
+CREATE TABLE IF NOT EXISTS shops (
+  id            TEXT PRIMARY KEY,
+  source        TEXT NOT NULL,                  -- osm / link / community
+  source_ref    TEXT,
+  name          TEXT NOT NULL,
+  name_en       TEXT,
+  type_label    TEXT NOT NULL DEFAULT '',
+  category      TEXT NOT NULL,
+  grp           TEXT NOT NULL,
+  district_id   TEXT,
+  address       TEXT,
+  phone         TEXT,
+  hours         TEXT,
+  website       TEXT,
+  lat           REAL NOT NULL,
+  lng           REAL NOT NULL,
+  tags          TEXT NOT NULL DEFAULT '',
+  info_json     TEXT NOT NULL DEFAULT '{}',
+  created_by    TEXT,
+  created_at    INTEGER NOT NULL,
+  updated_at    INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_shops_lat ON shops(lat, lng);
+CREATE INDEX IF NOT EXISTS idx_shops_name ON shops(name);
+
+-- 附近商店抓取紀錄（約 1 公里一格）
+CREATE TABLE IF NOT EXISTS shop_cells (
+  cell        TEXT PRIMARY KEY,
+  fetched_at  INTEGER NOT NULL,
+  count       INTEGER NOT NULL DEFAULT 0
+);
