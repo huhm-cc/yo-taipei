@@ -161,15 +161,29 @@ actual fun rememberImagePicker(onResult: (String?) -> Unit): () -> Unit {
     return { launcher.launch("image/*") }
 }
 
+@Composable
+actual fun rememberAvatarPicker(onResult: (String?) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val callback = rememberUpdatedState(onResult)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        callback.value(if (uri == null) null else runCatching { encodeImageAsDataUrl(context, uri, 512f, true, 200_000) }.getOrNull())
+    }
+    return { launcher.launch("image/*") }
+}
+
 /** 讀取相簿圖片 → 縮到 1024px 內 → JPEG 壓縮到約 600KB 以下 → data URL */
-private fun encodeImageAsDataUrl(context: Context, uri: Uri): String? {
+private fun encodeImageAsDataUrl(context: Context, uri: Uri, maxSideArg: Float = 1024f, square: Boolean = false, maxBytes: Int = 600_000): String? {
     val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     var sample = 1
     while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
-    val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
-    val maxSide = 1024f
+    val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+    val decoded = if (square) {
+        val side = minOf(raw.width, raw.height)
+        Bitmap.createBitmap(raw, (raw.width - side) / 2, (raw.height - side) / 2, side, side)
+    } else raw
+    val maxSide = maxSideArg
     val scale = minOf(1f, maxSide / maxOf(decoded.width, decoded.height))
     val bitmap = if (scale < 1f) {
         Bitmap.createScaledBitmap(decoded, (decoded.width * scale).toInt().coerceAtLeast(1), (decoded.height * scale).toInt().coerceAtLeast(1), true)
@@ -183,7 +197,7 @@ private fun encodeImageAsDataUrl(context: Context, uri: Uri): String? {
         bitmap.compress(Bitmap.CompressFormat.JPEG, quality, bos)
         out = bos.toByteArray()
         quality -= 15
-    } while (out.size > 600_000 && quality >= 25)
+    } while (out.size > maxBytes && quality >= 25)
     return "data:image/jpeg;base64," + Base64.encodeToString(out, Base64.NO_WRAP)
 }
 

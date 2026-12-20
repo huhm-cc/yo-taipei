@@ -149,7 +149,7 @@ fun EditProfileScreen(app: AppState) {
     var avatar by remember { mutableStateOf(acc?.avatarUrl) }
     var uploading by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    val picker = cc.huhm.yotaipei.rememberImagePicker { data ->
+    val picker = cc.huhm.yotaipei.rememberAvatarPicker { data ->
         if (data != null) {
             uploading = true
             app.act {
@@ -166,7 +166,7 @@ fun EditProfileScreen(app: AppState) {
                 if (avatar != null) TextAction(t("移除頭像", "Remove photo"), { avatar = null }, color = c.textSecondary)
             }
         }
-        Text(t("頭像建議用正方形圖片，5MB 以內。", "Use a square image under 5MB."), style = Yo.type.small, color = c.textMuted)
+        Text(t("任何大小的照片都可以，會自動裁成正方形並壓縮。", "Any photo works — it is cropped square and compressed automatically."), style = Yo.type.small, color = c.textMuted)
         Field(name, { name = it.take(30) }, t("顯示名稱", "Display name"))
         Text("@${acc?.username ?: ""}", style = Yo.type.small, color = c.textMuted)
         Field(bio, { bio = it.take(160) }, t("自我介紹", "Bio"), t("說說你自己，最多 160 字", "A little about you"), singleLine = false, minLines = 3)

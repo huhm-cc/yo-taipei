@@ -81,7 +81,7 @@ private fun jsLocate(callback: (String) -> Unit): Unit = js(
 )
 
 /** 開啟檔案選擇器 → 以 canvas 縮圖到 1024px → JPEG data URL（取消時回傳空字串） */
-private fun jsPickImage(callback: (String) -> Unit): Unit = js(
+private fun jsPickImage(maxSide: Int, square: Boolean, maxChars: Int, callback: (String) -> Unit): Unit = js(
     """{
     const input = document.createElement('input');
     input.type = 'file';
@@ -95,18 +95,24 @@ private fun jsPickImage(callback: (String) -> Unit): Unit = js(
         const url = URL.createObjectURL(file);
         const img = new Image();
         img.onload = () => {
-            const max = 1024;
-            const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
-            const w = Math.max(1, Math.round(img.naturalWidth * scale));
-            const h = Math.max(1, Math.round(img.naturalHeight * scale));
+            const max = maxSide;
+            // 頭像：先裁中間的正方形
+            const side = Math.min(img.naturalWidth, img.naturalHeight);
+            const sx = square ? Math.round((img.naturalWidth - side) / 2) : 0;
+            const sy = square ? Math.round((img.naturalHeight - side) / 2) : 0;
+            const sw = square ? side : img.naturalWidth;
+            const sh = square ? side : img.naturalHeight;
+            const scale = Math.min(1, max / Math.max(sw, sh));
+            const w = Math.max(1, Math.round(sw * scale));
+            const h = Math.max(1, Math.round(sh * scale));
             const canvas = document.createElement('canvas');
             canvas.width = w;
             canvas.height = h;
-            canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+            canvas.getContext('2d').drawImage(img, sx, sy, sw, sh, 0, 0, w, h);
             URL.revokeObjectURL(url);
             let q = 0.85;
             let data = canvas.toDataURL('image/jpeg', q);
-            while (data.length > 800000 && q > 0.3) { q -= 0.15; data = canvas.toDataURL('image/jpeg', q); }
+            while (data.length > maxChars && q > 0.3) { q -= 0.15; data = canvas.toDataURL('image/jpeg', q); }
             callback(data);
         };
         img.onerror = () => { URL.revokeObjectURL(url); callback(''); };
@@ -152,7 +158,13 @@ actual fun createKeyValueStore(): KeyValueStore = LocalStorageStore()
 @Composable
 actual fun rememberImagePicker(onResult: (String?) -> Unit): () -> Unit {
     val callback = rememberUpdatedState(onResult)
-    return remember<() -> Unit> { { jsPickImage { data -> callback.value(data.ifEmpty { null }) } } }
+    return remember<() -> Unit> { { jsPickImage(1024, false, 800000) { data -> callback.value(data.ifEmpty { null }) } } }
+}
+
+@Composable
+actual fun rememberAvatarPicker(onResult: (String?) -> Unit): () -> Unit {
+    val callback = rememberUpdatedState(onResult)
+    return remember<() -> Unit> { { jsPickImage(512, true, 270000) { data -> callback.value(data.ifEmpty { null }) } } }
 }
 
 @Composable

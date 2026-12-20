@@ -41,6 +41,10 @@ expect fun startupParam(name: String): String?
 @Composable
 expect fun rememberImagePicker(onResult: (String?) -> Unit): () -> Unit
 
+/** 頭像用：裁成正方形、縮到 512px、自動壓縮到 200KB 左右 */
+@Composable
+expect fun rememberAvatarPicker(onResult: (String?) -> Unit): () -> Unit
+
 /** 取得目前位置；結果 (lat, lng) 或 null（拒絕／失敗） */
 @Composable
 expect fun rememberLocationRequester(onResult: (Pair<Double, Double>?) -> Unit): () -> Unit
