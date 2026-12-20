@@ -28,7 +28,7 @@ export async function overpass(query, fetchImpl = fetch, timeoutMs = 25_000) {
         signal: AbortSignal.timeout(timeoutMs),
       });
       const text = await resp.text();
-      if (!resp.ok || !text.startsWith('{')) { errs.push(`${new URL(u).hostname} ${resp.status} ${text.slice(0, 80).replace(/\s+/g, ' ')}`); continue; }
+      if (!resp.ok || !text.startsWith('{')) { errs.push(`${new URL(u).hostname} ${resp.status} ${(/<strong[^>]*>Error<\/strong>:?([^<]*)/.exec(text)?.[1] || text.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').slice(0, 160)}`); continue; }
       const data = JSON.parse(text);
       return Array.isArray(data.elements) ? data.elements : [];
     } catch (e) { errs.push(`${new URL(u).hostname}: ${e.message}`); }
