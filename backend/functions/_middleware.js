@@ -14,6 +14,10 @@ export async function onRequest(context) {
     return Response.redirect(`https://${CANONICAL_HOST}${url.pathname}${url.search}`, 301);
   }
 
+  // Google Search Console 驗證檔（Pages 會把 .html 轉址，這裡直接回傳原網址）
+  if (url.pathname === '/google842af7fdfe7c840c.html' || url.pathname === '/google842af7fdfe7c840c') {
+    return new Response('google-site-verification: google842af7fdfe7c840c.html', { headers: { 'content-type': 'text/html; charset=utf-8' } });
+  }
   if (url.pathname === '/robots.txt') {
     return new Response(robots(), { headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
   }

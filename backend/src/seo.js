@@ -1,6 +1,7 @@
 // 搜尋引擎：每個網址的標題、描述、可索引的文字內容、結構化資料，以及 sitemap / robots
 import { MAGAZINE, NIGHT_MARKETS, AREAS, THEMES } from './guides.js';
 import { FACILITY_TYPES } from './facilities.js';
+import { loadPlaces } from './places.js';
 
 export const SITE = 'https://yotp.huhm.cc';
 const NAME = '遊台北 YoTaipei';
@@ -196,7 +197,7 @@ export async function sitemap(db) {
     ...AREAS.map((a) => `/places?area=${a.id}`),
     ...Object.keys(DISTRICTS).map((d) => `/places?district=${d}`),
   ];
-  const places = db ? await db.all("SELECT id, updated_at FROM places WHERE category <> 'stall' ORDER BY id").catch(() => []) : [];
+  const places = db ? (await loadPlaces(db).catch(() => [])).filter((p) => p.category !== 'stall' && !p.market_id) : [];
   const day = new Date().toISOString().slice(0, 10);
   const row = (loc, lastmod, priority) => `<url><loc>${esc(SITE + loc)}</loc><lastmod>${lastmod}</lastmod><priority>${priority}</priority></url>`;
   const body = [
