@@ -19,6 +19,9 @@
 | 購物 | 退稅商店與流程、伴手禮保存期限 |
 | 行程 | AI 排程（NVIDIA nemotron）、打卡軌跡地圖與分享卡、依航班或車次倒推出發時間（含市區預辦登機與行李限制） |
 | 刊登 | 店家免費刊登只在網頁版提供，管理員審核 |
+| 官方與管理 | 官方帳號 @yo.taipei（藍勾勾＋管理員）、串文檢舉、隱藏／刪除、會員認證與停權、公告推播、客服單 |
+| 通知 | 回覆、按讚、轉發、引用、追蹤、官方公告；網頁版 PWA＋Web Push（VAPID 金鑰自動產生存在 Turso），Android 背景每 15 分鐘檢查 |
+| 網址 | 每頁都有網址：`/toilet` `/support` `/about` `/changelog` `/notifications` `/admin` `/t/{id}` `/@{username}` `/place/{id}` 等 |
 
 ## 資料限制
 
@@ -44,7 +47,8 @@ scripts/         fetch-fonts.py：CI 下載並子集化思源黑體（網頁版�
 
 需要的 GitHub Secrets：`CLOUDFLARE_ACCOUNT_ID`、`CLOUDFLARE_API_TOKEN`、`TURSO_DATABASE_URL`、`TURSO_AUTH_TOKEN`、`ADMIN_TOKEN`、`CWA_API_KEY`、`TDX_CLIENT_ID`、`TDX_CLIENT_SECRET`、`NVIDIA_API_KEY`。
 
-管理員：在 Repository variables 設 `ADMIN_EMAILS`（逗號分隔），用該 Email 註冊的帳號可在 App 內審核刊登與隱藏串文。
+官方帳號：在 Repository variables 設 `OFFICIAL_EMAILS`（官方信箱），只有這個 Email 能註冊使用者名稱 `yo.taipei`，註冊後自動有藍勾勾與管理員權限；其他人不能註冊 `yo.taipei` 或相似名稱。
+其他管理員：`ADMIN_EMAILS`（逗號分隔），或由 @yo.taipei 在管理後台指定。
 
 ## 本機開發
 

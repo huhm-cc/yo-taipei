@@ -7,6 +7,8 @@ import * as threads from './threads.js';
 import * as planner from './planner.js';
 import * as ads from './ads.js';
 import * as guide from './guide-routes.js';
+import * as push from './push.js';
+import * as admin from './admin.js';
 import { listFacilities } from './facilities.js';
 import { getMetro, getBusEta, getYouBike, getLines, getStationBoard, findFlight } from './transit.js';
 
@@ -54,6 +56,24 @@ const routes = [
   ['POST', '/api/threads/:id/like', threads.toggleLike],
   ['POST', '/api/threads/:id/repost', threads.toggleRepost],
   ['POST', '/api/admin/threads/:id/hide', threads.hideThread],
+  ['POST', '/api/threads/:id/report', threads.reportThread],
+
+  ['GET', '/api/push/key', push.pushKey],
+  ['POST', '/api/push/subscribe', push.subscribe],
+  ['POST', '/api/push/unsubscribe', push.unsubscribe],
+  ['GET', '/api/notifications', push.listNotifications],
+  ['POST', '/api/notifications/read', push.markRead],
+
+  ['POST', '/api/support', admin.createTicket],
+  ['GET', '/api/support/mine', admin.myTickets],
+  ['GET', '/api/admin/overview', admin.overview],
+  ['GET', '/api/admin/threads', admin.listThreads],
+  ['POST', '/api/admin/threads/:id', admin.moderateThread],
+  ['GET', '/api/admin/users', admin.listUsers],
+  ['POST', '/api/admin/users/:id', admin.updateUser],
+  ['POST', '/api/admin/broadcast', admin.sendBroadcast],
+  ['GET', '/api/admin/support', admin.listTickets],
+  ['POST', '/api/admin/support/:id', admin.answerTicket],
   ['GET', '/api/users', threads.searchUsers],
   ['GET', '/api/users/:username', threads.getProfile],
   ['POST', '/api/users/:username/follow', threads.toggleFollow],

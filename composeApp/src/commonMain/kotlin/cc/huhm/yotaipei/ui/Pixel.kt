@@ -222,3 +222,53 @@ fun SkylineBanner(modifier: Modifier = Modifier, height: Dp = 72.dp) {
         Box(Modifier.matchParentSize().border(2.dp, c.ink, PixelCard))
     }
 }
+
+private val BADGE = listOf(
+    "..11111..",
+    ".1111111.",
+    "111111121",
+    "111111211",
+    "121112111",
+    "112121111",
+    ".1121111.",
+    ".1111111.",
+    "..11111..",
+)
+
+/** 藍勾勾：官方與認證帳號 */
+@Composable
+fun VerifiedBadge(size: Dp = 14.dp, modifier: Modifier = Modifier) {
+    val blue = Color(0xFF2E75B6)
+    val white = Color(0xFFFFFCF3)
+    Canvas(modifier.size(size).semantics { contentDescription = "verified" }) {
+        val cell = this.size.minDimension / 9f
+        BADGE.forEachIndexed { y, row ->
+            row.forEachIndexed { x, ch ->
+                val col = when (ch) { '1' -> blue; '2' -> white; else -> null }
+                if (col != null) drawRect(col, Offset(x * cell, y * cell), Size(cell + 0.4f, cell + 0.4f))
+            }
+        }
+    }
+}
+
+/** 名字＋藍勾勾 */
+@Composable
+fun NameWithBadge(
+    name: String,
+    verified: Boolean,
+    style: androidx.compose.ui.text.TextStyle = Yo.type.bodyStrong,
+    color: Color = Yo.colors.text,
+    modifier: Modifier = Modifier,
+) {
+    androidx.compose.foundation.layout.Row(modifier, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        androidx.compose.material3.Text(
+            name, style = style, color = color, maxLines = 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (verified) {
+            androidx.compose.foundation.layout.Spacer(Modifier.size(4.dp))
+            VerifiedBadge(if (style.fontSize.value >= 24f) 20.dp else 14.dp)
+        }
+    }
+}

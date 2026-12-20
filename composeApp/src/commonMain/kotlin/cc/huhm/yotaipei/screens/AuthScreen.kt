@@ -1,5 +1,6 @@
 package cc.huhm.yotaipei.screens
 
+import androidx.compose.foundation.horizontalScroll
 import cc.huhm.yotaipei.ui.SkylineBanner
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,7 +39,7 @@ import cc.huhm.yotaipei.ui.Yo
 import kotlinx.coroutines.launch
 
 @Composable
-fun AuthScreen(app: AppState) {
+fun AuthScreen(app: AppState, mode: String = "register", onMode: (String) -> Unit = {}, onOpen: (String) -> Unit = {}) {
     var legal by remember { mutableStateOf<Boolean?>(null) }
     val showLegal = legal
     if (showLegal != null) {
@@ -52,7 +53,6 @@ fun AuthScreen(app: AppState) {
         return
     }
     val scope = rememberCoroutineScope()
-    var mode by remember { mutableStateOf("register") }
     var email by remember { mutableStateOf("") }
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
@@ -86,7 +86,7 @@ fun AuthScreen(app: AppState) {
             Segmented(
                 listOf("register" to t("註冊", "Sign up"), "login" to t("登入", "Sign in")),
                 mode,
-                { mode = it; error = null },
+                { onMode(it); error = null },
                 Modifier.fillMaxWidth(),
             )
             if (mode == "register") {
@@ -104,9 +104,12 @@ fun AuthScreen(app: AppState) {
             if (mode == "register") {
                 Text(t("建立帳號即表示你同意服務條款與隱私權政策。", "By creating an account you agree to the Terms and the Privacy policy."), style = Yo.type.small, color = c.textMuted)
             }
-            Row {
-                TextAction(t("服務條款", "Terms"), { legal = false }, color = c.textSecondary)
-                TextAction(t("隱私權政策", "Privacy"), { legal = true }, color = c.textSecondary)
+            Row(Modifier.horizontalScroll(rememberScrollState())) {
+                TextAction(t("服務條款", "Terms"), { onOpen("/terms") }, color = c.textSecondary)
+                TextAction(t("隱私權", "Privacy"), { onOpen("/privacy") }, color = c.textSecondary)
+                TextAction(t("客服", "Support"), { onOpen("/support") }, color = c.textSecondary)
+                TextAction(t("關於", "About"), { onOpen("/about") }, color = c.textSecondary)
+                TextAction(t("更新紀錄", "Changelog"), { onOpen("/changelog") }, color = c.textSecondary)
             }
         }
     }
@@ -116,7 +119,7 @@ fun AuthScreen(app: AppState) {
 fun LegalScreen(privacy: Boolean) {
     val sections = if (privacy) privacySections() else termsSections()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text(t("最後更新：2026 年 12 月 20 日", "Last updated: December 20, 2026"), style = Yo.type.small, color = Yo.colors.textMuted)
+        Text(t("最後更新：2026 年 12 月 20 日（v2.2）", "Last updated: December 20, 2026 (v2.2)"), style = Yo.type.small, color = Yo.colors.textMuted)
         for ((title, body) in sections) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(title, style = Yo.type.heading, color = Yo.colors.text)
@@ -152,7 +155,15 @@ private fun privacySections(): List<Pair<String, String>> = listOf(
         "在「我的 → 設定 → 刪除帳號」輸入密碼即可永久刪除帳號，以及你的串文、回覆、按讚、追蹤、打卡、收藏、行程、回報與刊登。刪除後無法復原。",
         "Go to Me → Settings → Delete account and enter your password to permanently delete your account and your threads, replies, likes, follows, check-ins, saved places, itineraries, reports and listings. This can't be undone.",
     ),
-    t("聯絡我們", "Contact") to t("對隱私有任何問題，請透過 App 內的串文或網站聯絡營運團隊。", "For privacy questions, contact the team through the website."),
+    t("通知與推播", "Notifications and push") to t(
+        "開啟推播後，我們會保存瀏覽器提供的推播位址與加密金鑰（網頁版），或在 Android 上定期向伺服器查詢新通知。推播內容只包含通知文字，關閉推播或刪除帳號時會一併刪除訂閱。",
+        "When you turn on push, we store the push address and encryption keys your browser provides (web), or the Android app checks our server for new notifications. Push messages only contain the notification text. Turning push off or deleting your account removes the subscription.",
+    ),
+    t("檢舉與客服", "Reports and support") to t(
+        "你送出的檢舉與客服內容只有官方帳號 @yo.taipei 與管理員看得到，用來處理社群問題與回覆你。",
+        "Reports and support requests are only visible to the official @yo.taipei account and admins, and are used to handle community issues and reply to you.",
+    ),
+    t("聯絡我們", "Contact") to t("對隱私有任何問題，請到 /support 客服中心聯絡我們。", "For privacy questions, contact us at /support."),
 )
 
 @Composable

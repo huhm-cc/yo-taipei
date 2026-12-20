@@ -56,3 +56,26 @@ expect fun appFontFamily(): FontFamily
 /** 韓文字型（求助卡），Android 用系統字型 */
 @Composable
 expect fun koreanFontFamily(): FontFamily
+
+/** 網址路徑：Web 是瀏覽器網址；Android 是通知或連結帶進來的路徑（讀一次就清掉） */
+expect fun currentPath(): String?
+
+/** 更新網址列（Web）；Android 不處理 */
+expect fun setPath(path: String, replace: Boolean)
+
+/** 瀏覽器上一頁／下一頁；Android 是通知點進來時 */
+expect fun onPathChanged(listener: (String) -> Unit)
+
+/** 推播：Web 用 Push API（需 service worker）；Android 用本機通知＋背景定期檢查 */
+interface PushController {
+    val supported: Boolean
+    /** "on" / "off" / "denied" / "unsupported" */
+    fun status(cb: (String) -> Unit)
+    /** 成功：Web 回傳訂閱 JSON、Android 回傳 "local"；失敗或拒絕回傳 null */
+    fun enable(vapidKey: String, cb: (String?) -> Unit)
+    /** Web 回傳取消的 endpoint */
+    fun disable(cb: (String?) -> Unit)
+}
+
+@Composable
+expect fun rememberPushController(): PushController

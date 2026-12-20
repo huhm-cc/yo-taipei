@@ -21,6 +21,7 @@ data class Account(
     val email: String = "",
     val lang: String = "zh",
     val isAdmin: Boolean = false,
+    val verified: Boolean = false,
     val createdAt: Long = 0,
 )
 
@@ -200,13 +201,13 @@ data class RainResponse(val shelters: List<Shelter> = emptyList(), val places: L
 
 // ---------------- 串文 ----------------
 @Serializable
-data class Author(val id: String = "", val username: String = "", val displayName: String = "")
+data class Author(val id: String = "", val username: String = "", val displayName: String = "", val verified: Boolean = false)
 
 @Serializable
 data class PlaceRef(val id: String, val name: String = "", val address: String? = null)
 
 @Serializable
-data class RepostInfo(val username: String = "", val displayName: String = "", val at: Long = 0)
+data class RepostInfo(val username: String = "", val displayName: String = "", val verified: Boolean = false, val at: Long = 0)
 
 @Serializable
 data class ThreadPost(
@@ -259,6 +260,8 @@ data class Profile(
     val username: String,
     val displayName: String,
     val bio: String = "",
+    val verified: Boolean = false,
+    val banned: Boolean = false,
     val createdAt: Long = 0,
     val followers: Int = 0,
     val following: Int = 0,
@@ -270,7 +273,7 @@ data class Profile(
 data class ProfileResponse(val profile: Profile, val items: List<ThreadPost> = emptyList(), val nextBefore: Long? = null)
 
 @Serializable
-data class UserRef(val username: String, val displayName: String = "", val bio: String = "")
+data class UserRef(val username: String, val displayName: String = "", val bio: String = "", val verified: Boolean = false)
 
 @Serializable
 data class UserList(val items: List<UserRef> = emptyList())
@@ -602,3 +605,79 @@ data class Ad(
 
 @Serializable
 data class AdList(val items: List<Ad> = emptyList())
+
+// ---------------- 通知與推播 ----------------
+@Serializable
+data class NotificationActor(val username: String = "", val displayName: String = "", val verified: Boolean = false)
+
+@Serializable
+data class AppNotification(
+    val id: String,
+    val kind: String,
+    val actor: NotificationActor? = null,
+    val threadId: String? = null,
+    val snippet: String? = null,
+    val titleZh: String = "",
+    val bodyZh: String = "",
+    val titleEn: String = "",
+    val bodyEn: String = "",
+    val url: String? = null,
+    val read: Boolean = false,
+    val createdAt: Long = 0,
+)
+
+@Serializable
+data class NotificationList(val unread: Int = 0, val items: List<AppNotification> = emptyList())
+
+@Serializable
+data class PushKey(val publicKey: String)
+
+// ---------------- 管理後台 ----------------
+@Serializable
+data class AdminOverview(
+    val accounts: Int = 0, val newAccounts: Int = 0, val banned: Int = 0, val threads: Int = 0, val newThreads: Int = 0,
+    val hidden: Int = 0, val openReports: Int = 0, val pendingAds: Int = 0, val openTickets: Int = 0, val pushSubs: Int = 0,
+)
+
+@Serializable
+data class AdminAuthor(val id: String = "", val username: String = "", val displayName: String = "", val verified: Boolean = false, val banned: Boolean = false)
+
+@Serializable
+data class AdminThread(
+    val id: String,
+    val content: String = "",
+    val imageUrl: String? = null,
+    val hidden: Boolean = false,
+    val isReply: Boolean = false,
+    val likeCount: Int = 0,
+    val replyCount: Int = 0,
+    val createdAt: Long = 0,
+    val author: AdminAuthor = AdminAuthor(),
+    val openReports: Int = 0,
+    val reasons: List<String> = emptyList(),
+)
+
+@Serializable
+data class AdminThreadList(val items: List<AdminThread> = emptyList(), val nextBefore: Long? = null)
+
+@Serializable
+data class AdminUser(
+    val id: String, val email: String = "", val username: String = "", val displayName: String = "",
+    val verified: Boolean = false, val isAdmin: Boolean = false, val banned: Boolean = false, val official: Boolean = false,
+    val posts: Int = 0, val createdAt: Long = 0, val lastSeen: Long = 0,
+)
+
+@Serializable
+data class AdminUserList(val items: List<AdminUser> = emptyList())
+
+@Serializable
+data class BroadcastResult(val ok: Boolean = true, val devices: Int = 0)
+
+@Serializable
+data class SupportTicket(val id: String, val email: String = "", val topic: String = "", val message: String = "", val status: String = "open", val reply: String? = null, val createdAt: Long = 0)
+
+@Serializable
+data class TicketList(val items: List<SupportTicket> = emptyList())
+
+@Serializable
+data class TicketCreated(val ok: Boolean = true, val id: String = "")

@@ -1,12 +1,24 @@
 {
+  "id": "/",
   "name": "遊台北 YoTaipei",
   "short_name": "遊台北",
+  "description": "台北店家景點、捷運公車到站、雨天改道、公廁與求助資訊，以及在地人的台北串文。",
+  "lang": "zh-Hant-TW",
   "start_url": "/",
+  "scope": "/",
   "display": "standalone",
+  "orientation": "portrait",
   "background_color": "#F7F3E8",
   "theme_color": "#22201E",
+  "categories": ["travel", "navigation", "social"],
   "icons": [
-    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
-    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "找廁所", "url": "/toilet", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "動態", "url": "/threads", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "交通", "url": "/transit", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] },
+    { "name": "通知", "url": "/notifications", "icons": [{ "src": "/icon-192.png", "sizes": "192x192" }] }
   ]
 }

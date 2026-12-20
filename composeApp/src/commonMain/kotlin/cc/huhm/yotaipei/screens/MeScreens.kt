@@ -1,5 +1,6 @@
 package cc.huhm.yotaipei.screens
 
+import cc.huhm.yotaipei.ui.NameWithBadge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -71,7 +72,7 @@ fun MeScreen(app: AppState) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(acc?.displayName ?: "", style = Yo.type.display, color = c.text)
+                NameWithBadge(acc?.displayName ?: "", acc?.verified == true, Yo.type.display, c.text)
                 Text("@${acc?.username ?: ""}", style = Yo.type.body, color = c.textSecondary)
             }
             Avatar(acc?.displayName ?: "?", 64.dp)
@@ -89,6 +90,12 @@ fun MeScreen(app: AppState) {
         }
         Spacer(Modifier.height(16.dp))
         Hairline()
+        ListRow(t("通知", "Notifications"), subtitle = if (app.unread > 0) t("${app.unread} 則未讀", "${app.unread} unread") else null, onClick = { app.navigate(Route.Notifications) })
+        Hairline(Modifier.padding(start = 16.dp))
+        if (acc?.isAdmin == true) {
+            ListRow(t("管理後台", "Admin"), subtitle = t("檢舉、串文、會員、公告推播、客服", "Reports, threads, members, announcements, support"), onClick = { app.navigate(Route.Admin()) })
+            Hairline(Modifier.padding(start = 16.dp))
+        }
         ListRow(t("收藏的地點", "Saved places"), subtitle = t("${s.favorites} 個", "${s.favorites}"), onClick = { app.navigate(Route.Favorites) })
         Hairline(Modifier.padding(start = 16.dp))
         ListRow(t("移動軌跡與打卡地圖", "Trip map"), subtitle = t("產生旅程卡片分享到社群", "Make a shareable trip card"), onClick = { app.navigate(Route.TripMap) })
@@ -110,6 +117,12 @@ fun MeScreen(app: AppState) {
         ListRow(t("隱私權政策", "Privacy policy"), onClick = { app.navigate(Route.Legal(true)) })
         Hairline(Modifier.padding(start = 16.dp))
         ListRow(t("服務條款", "Terms of service"), onClick = { app.navigate(Route.Legal(false)) })
+        Hairline(Modifier.padding(start = 16.dp))
+        ListRow(t("客服中心", "Support"), onClick = { app.navigate(Route.Support) })
+        Hairline(Modifier.padding(start = 16.dp))
+        ListRow(t("關於遊台北", "About YoTaipei"), onClick = { app.navigate(Route.About) })
+        Hairline(Modifier.padding(start = 16.dp))
+        ListRow(t("更新紀錄", "Changelog"), subtitle = "v${CHANGELOG.first().version}", onClick = { app.navigate(Route.Changelog) })
         Hairline()
     }
 }
@@ -164,6 +177,8 @@ fun SettingsScreen(app: AppState) {
             ListRow(t("變更密碼", "Change password"), onClick = { app.dialog = { PasswordDialog(app) } })
             Hairline(Modifier.padding(start = 16.dp))
             ListRow(t("位置", "Location"), subtitle = if (app.currentLocation() != null) t("已取得目前位置", "Location available") else t("尚未取得", "Not available"), onClick = { app.requestLocation { app.toast(if (it != null) app.tr("位置已更新", "Location updated") else app.tr("無法取得位置", "Location unavailable")) } })
+            Hairline(Modifier.padding(start = 16.dp))
+            PushSettingRow(app)
             Hairline(Modifier.padding(start = 16.dp))
             ListRow(t("登出", "Sign out"), onClick = { app.signOut() })
             Hairline(Modifier.padding(start = 16.dp))

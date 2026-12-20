@@ -533,3 +533,131 @@ test('turso client: transaction rolls back on error, splitSql handles quotes', a
   assert.equal(parts.length, 2);
   assert.ok(parts[0].includes("'a;b'"));
 });
+
+// ---- v3：官方帳號、管理後台、通知與 Web Push ----
+import { encryptPayload, b64urlEncode, b64urlDecode } from '../src/push.js';
+
+async function decryptPayload(body, uaKeys, authSecret) {
+  const te = new TextEncoder();
+  const salt = body.slice(0, 16);
+  const idlen = body[20];
+  const asPublic = body.slice(21, 21 + idlen);
+  const ct = body.slice(21 + idlen);
+  const uaPublic = new Uint8Array(await crypto.subtle.exportKey('raw', uaKeys.publicKey));
+  const asKey = await crypto.subtle.importKey('raw', asPublic, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+  const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: asKey }, uaKeys.privateKey, 256));
+  const hk = async (s, ikm, info, n) => new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: s, info }, await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']), n * 8));
+  const info = new Uint8Array([...te.encode('WebPush: info\0'), ...uaPublic, ...asPublic]);
+  const ikm = await hk(authSecret, shared, info, 32);
+  const cek = await hk(salt, ikm, te.encode('Content-Encoding: aes128gcm\0'), 16);
+  const nonce = await hk(salt, ikm, te.encode('Content-Encoding: nonce\0'), 12);
+  const key = await crypto.subtle.importKey('raw', cek, 'AES-GCM', false, ['decrypt']);
+  const plain = new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: nonce }, key, ct));
+  assert.equal(plain[plain.length - 1], 2);
+  return new TextDecoder().decode(plain.slice(0, -1));
+}
+
+test('web push: aes128gcm payload decrypts with the subscriber keys', async () => {
+  const ua = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const auth = crypto.getRandomValues(new Uint8Array(16));
+  const p256dh = b64urlEncode(await crypto.subtle.exportKey('raw', ua.publicKey));
+  const body = await encryptPayload(p256dh, b64urlEncode(auth), JSON.stringify({ title: '遊台北', body: '下雨了' }));
+  assert.equal(JSON.parse(await decryptPayload(body, ua, auth)).body, '下雨了');
+  assert.equal(b64urlDecode(b64urlEncode(auth)).length, 16);
+});
+
+test('official account @yo.taipei, notifications, push, reports, admin tools, support', async () => {
+  env.OFFICIAL_EMAILS = 'official@example.com';
+  // 保留名稱：別人不能註冊官方或相似名稱
+  for (const u of ['yo.taipei', 'yo_taipei', 'YoTaipei', 'real.yotaipei']) {
+    const r = await call('POST', '/api/auth/register', { body: { email: `x${u.length}${u[0]}@example.com`, username: u, password: 'password-9' } });
+    assert.equal(r.status, 400, u);
+  }
+  const off = await call('POST', '/api/auth/register', { body: { email: 'official@example.com', username: 'yo.taipei', password: 'password-official' } });
+  assert.equal(off.status, 200, JSON.stringify(off.data));
+  assert.equal(off.data.account.verified, true);
+  assert.equal(off.data.account.isAdmin, true);
+  const O = off.data.token;
+
+  const u1 = (await call('POST', '/api/auth/register', { body: { email: 'cat@example.com', username: 'cat_lover', password: 'password-c' } })).data.token;
+  const u2 = (await call('POST', '/api/auth/register', { body: { email: 'dog@example.com', username: 'dog_lover', password: 'password-d' } })).data.token;
+
+  // 推播訂閱（擷取送出的請求）
+  const sent = [];
+  env.__fetch = async (url, init) => { sent.push({ url, init }); return new Response(null, { status: 201 }); };
+  const key = await call('GET', '/api/push/key');
+  assert.equal(b64urlDecode(key.data.publicKey).length, 65);
+  const ua = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const auth = crypto.getRandomValues(new Uint8Array(16));
+  const sub = await call('POST', '/api/push/subscribe', { token: u1, body: { endpoint: 'https://push.example.com/abc', keys: { p256dh: b64urlEncode(await crypto.subtle.exportKey('raw', ua.publicKey)), auth: b64urlEncode(auth) }, lang: 'zh' } });
+  assert.equal(sub.status, 200, JSON.stringify(sub.data));
+
+  // 官方發文 → 作者有藍勾勾
+  const post = await call('POST', '/api/threads', { token: O, body: { content: '歡迎來到遊台北' } });
+  assert.equal(post.data.thread.author.verified, true);
+  const mine = await call('POST', '/api/threads', { token: u1, body: { content: '今天的牛肉麵超好吃' } });
+  const tid = mine.data.thread.id;
+
+  // 回覆、按讚、追蹤 → 通知＋推播
+  await call('POST', '/api/threads', { token: u2, body: { content: '哪一家？', parentId: tid } });
+  await call('POST', `/api/threads/${tid}/like`, { token: u2 });
+  await call('POST', '/api/users/cat_lover/follow', { token: u2 });
+  const notes = await call('GET', '/api/notifications', { token: u1 });
+  assert.deepEqual(notes.data.items.map((n) => n.kind).sort(), ['follow', 'like', 'reply']);
+  assert.equal(notes.data.unread, 3);
+  assert.equal(notes.data.items[0].actor.username, 'dog_lover');
+  assert.equal(sent.length, 3);
+  assert.equal(sent[0].init.headers['Content-Encoding'], 'aes128gcm');
+  assert.match(sent[0].init.headers.Authorization, /^vapid t=.+, k=/);
+  const payload = JSON.parse(await decryptPayload(new Uint8Array(sent[0].init.body), ua, auth));
+  assert.equal(payload.title, '@dog_lover');
+  await call('POST', '/api/notifications/read', { token: u1 });
+  assert.equal((await call('GET', '/api/notifications', { token: u1 })).data.unread, 0);
+
+  // 檢舉 → 一般會員不能進後台 → 官方隱藏
+  const bad = await call('POST', '/api/threads', { token: u2, body: { content: '加我賴買便宜貨' } });
+  assert.equal((await call('POST', `/api/threads/${bad.data.thread.id}/report`, { token: u1, body: { reason: 'spam' } })).status, 200);
+  assert.equal((await call('GET', '/api/admin/threads', { token: u1 })).status, 403);
+  const reported = await call('GET', '/api/admin/threads?filter=reported', { token: O });
+  assert.equal(reported.data.items.length, 1);
+  assert.deepEqual(reported.data.items[0].reasons, ['spam']);
+  assert.equal((await call('POST', `/api/admin/threads/${bad.data.thread.id}`, { token: O, body: { action: 'hide' } })).status, 200);
+  assert.equal((await call('GET', '/api/admin/threads?filter=reported', { token: O })).data.items.length, 0);
+  assert.equal((await call('GET', `/api/threads/${bad.data.thread.id}`, { token: u1 })).data.thread.hidden, true);
+  // 官方可以刪除任何串文
+  assert.equal((await call('DELETE', `/api/threads/${bad.data.thread.id}`, { token: O })).status, 200);
+
+  // 會員管理：藍勾勾、停權
+  const users = await call('GET', '/api/admin/users?q=dog', { token: O });
+  const dog = users.data.items[0];
+  assert.equal((await call('POST', `/api/admin/users/${dog.id}`, { token: O, body: { verified: true } })).status, 200);
+  assert.equal((await call('GET', '/api/users/dog_lover')).data.profile.verified, true);
+  assert.equal((await call('POST', `/api/admin/users/${dog.id}`, { token: O, body: { banned: true } })).status, 200);
+  assert.equal((await call('GET', '/api/me', { token: u2 })).status, 401);
+  assert.equal((await call('POST', '/api/auth/login', { body: { login: 'dog_lover', password: 'password-d' } })).status, 403);
+  assert.equal((await call('GET', '/api/users/dog_lover')).status, 404);
+  const officialRow = (await call('GET', '/api/admin/users?q=yo.taipei', { token: O })).data.items[0];
+  assert.equal((await call('POST', `/api/admin/users/${officialRow.id}`, { token: T.boss, body: { banned: true } })).status, 403);
+  assert.equal((await call('POST', `/api/admin/users/${dog.id}`, { token: O, body: { banned: false } })).status, 200);
+
+  // 公告推播
+  sent.length = 0;
+  const bc = await call('POST', '/api/admin/broadcast', { token: O, body: { zhTitle: '豪雨特報', zhBody: '午後雷陣雨，記得帶傘', url: '/rain' } });
+  assert.equal(bc.data.devices, 1);
+  assert.equal(sent.length, 1);
+  const bcNotes = await call('GET', '/api/notifications', { token: u1 });
+  assert.equal(bcNotes.data.items[0].kind, 'broadcast');
+  assert.equal(bcNotes.data.items[0].titleZh, '豪雨特報');
+
+  // 客服
+  const tk = await call('POST', '/api/support', { token: u1, body: { topic: 'bug', message: '地圖打不開，按了沒反應' } });
+  assert.equal(tk.status, 200, JSON.stringify(tk.data));
+  assert.equal((await call('POST', '/api/support', { body: { email: 'nobody', message: 'hello there' } })).status, 400);
+  const open = await call('GET', '/api/admin/support', { token: O });
+  assert.equal(open.data.items.length, 1);
+  await call('POST', `/api/admin/support/${tk.data.id}`, { token: O, body: { reply: '已修正，請更新 App' } });
+  assert.equal((await call('GET', '/api/support/mine', { token: u1 })).data.items[0].status, 'closed');
+  const ov = await call('GET', '/api/admin/overview', { token: O });
+  assert.ok(ov.data.accounts >= 3);
+  delete env.__fetch;
+});

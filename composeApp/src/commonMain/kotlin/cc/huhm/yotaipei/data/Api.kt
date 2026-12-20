@@ -178,6 +178,39 @@ class Api(private val session: Session) {
     suspend fun follow(username: String) = send(HttpMethod.Post, "/api/users/${username.enc()}/follow", FollowResponse.serializer())
     suspend fun searchUsers(q: String) = send(HttpMethod.Get, "/api/users", UserList.serializer(), mapOf("q" to q))
     suspend fun upload(dataUrl: String) = send(HttpMethod.Post, "/api/uploads", UploadResponse.serializer(), body = obj("dataUrl" to dataUrl))
+    suspend fun reportThread(id: String, reason: String, note: String?) =
+        send(HttpMethod.Post, "/api/threads/${id.enc()}/report", OkResponse.serializer(), body = obj("reason" to reason, "note" to note))
+
+    // ---------------- 通知與推播 ----------------
+    suspend fun notifications(since: Long? = null) = send(HttpMethod.Get, "/api/notifications", NotificationList.serializer(), mapOf("since" to since?.toString()))
+    suspend fun markNotificationsRead() = send(HttpMethod.Post, "/api/notifications/read", OkResponse.serializer())
+    suspend fun pushKey() = send(HttpMethod.Get, "/api/push/key", PushKey.serializer())
+    suspend fun pushSubscribe(subscriptionJson: String) {
+        val sub = json.parseToJsonElement(subscriptionJson) as JsonObject
+        send(HttpMethod.Post, "/api/push/subscribe", OkResponse.serializer(), body = JsonObject(sub + ("lang" to JsonPrimitive(session.lang.code))))
+    }
+    suspend fun pushUnsubscribe(endpoint: String) = send(HttpMethod.Post, "/api/push/unsubscribe", OkResponse.serializer(), body = obj("endpoint" to endpoint))
+
+    // ---------------- 客服 ----------------
+    suspend fun createTicket(email: String, topic: String, message: String) =
+        send(HttpMethod.Post, "/api/support", TicketCreated.serializer(), body = obj("email" to email, "topic" to topic, "message" to message))
+    suspend fun myTickets() = send(HttpMethod.Get, "/api/support/mine", TicketList.serializer())
+
+    // ---------------- 管理後台 ----------------
+    suspend fun adminOverview() = send(HttpMethod.Get, "/api/admin/overview", AdminOverview.serializer())
+    suspend fun adminThreads(filter: String, q: String?, before: Long? = null) =
+        send(HttpMethod.Get, "/api/admin/threads", AdminThreadList.serializer(), mapOf("filter" to filter, "q" to q, "before" to before?.toString()))
+    suspend fun adminModerate(id: String, action: String) =
+        send(HttpMethod.Post, "/api/admin/threads/${id.enc()}", OkResponse.serializer(), body = obj("action" to action))
+    suspend fun adminUsers(q: String?, filter: String) = send(HttpMethod.Get, "/api/admin/users", AdminUserList.serializer(), mapOf("q" to q, "filter" to filter))
+    suspend fun adminUpdateUser(id: String, banned: Boolean? = null, verified: Boolean? = null, admin: Boolean? = null) =
+        send(HttpMethod.Post, "/api/admin/users/${id.enc()}", OkResponse.serializer(), body = obj("banned" to banned, "verified" to verified, "admin" to admin))
+    suspend fun adminBroadcast(zhTitle: String, zhBody: String, enTitle: String?, enBody: String?, url: String?) =
+        send(HttpMethod.Post, "/api/admin/broadcast", BroadcastResult.serializer(), body = obj("zhTitle" to zhTitle, "zhBody" to zhBody, "enTitle" to enTitle, "enBody" to enBody, "url" to url))
+    suspend fun adminTickets(status: String) = send(HttpMethod.Get, "/api/admin/support", TicketList.serializer(), mapOf("status" to status))
+    suspend fun adminAnswerTicket(id: String, reply: String?, status: String) =
+        send(HttpMethod.Post, "/api/admin/support/${id.enc()}", OkResponse.serializer(), body = obj("reply" to reply, "status" to status))
+
     suspend fun hideThread(id: String) = send(HttpMethod.Post, "/api/admin/threads/${id.enc()}/hide", OkResponse.serializer(), body = obj("hidden" to true))
 
     // ---------------- 指南 ----------------

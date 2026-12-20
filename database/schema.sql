@@ -33,6 +33,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   pass_iter     INTEGER NOT NULL,
   lang          TEXT NOT NULL DEFAULT 'zh',
   is_admin      INTEGER NOT NULL DEFAULT 0,
+  verified      INTEGER NOT NULL DEFAULT 0,
+  banned_at     INTEGER,
   created_at    INTEGER NOT NULL,
   last_seen     INTEGER NOT NULL
 );
@@ -242,3 +244,51 @@ CREATE TABLE IF NOT EXISTS ads (
   reviewed_at    INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_ads_status ON ads(status, district_id, ends_at);
+
+-- v3：串文檢舉、通知、推播訂閱、客服
+CREATE TABLE IF NOT EXISTS thread_reports (
+  id          TEXT PRIMARY KEY,
+  thread_id   TEXT NOT NULL,
+  account_id  TEXT NOT NULL,
+  reason      TEXT NOT NULL,
+  note        TEXT,
+  status      TEXT NOT NULL DEFAULT 'open',
+  created_at  INTEGER NOT NULL,
+  UNIQUE (thread_id, account_id)
+);
+CREATE INDEX IF NOT EXISTS idx_thread_reports_status ON thread_reports(status, created_at);
+
+CREATE TABLE IF NOT EXISTS notifications (
+  id          TEXT PRIMARY KEY,
+  account_id  TEXT NOT NULL,
+  kind        TEXT NOT NULL,
+  actor_id    TEXT,
+  thread_id   TEXT,
+  title       TEXT,
+  body        TEXT,
+  url         TEXT,
+  read_at     INTEGER,
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_account ON notifications(account_id, created_at);
+
+CREATE TABLE IF NOT EXISTS push_subs (
+  endpoint    TEXT PRIMARY KEY,
+  account_id  TEXT,
+  p256dh      TEXT NOT NULL,
+  auth        TEXT NOT NULL,
+  lang        TEXT NOT NULL DEFAULT 'zh',
+  created_at  INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_push_subs_account ON push_subs(account_id);
+
+CREATE TABLE IF NOT EXISTS support_tickets (
+  id          TEXT PRIMARY KEY,
+  account_id  TEXT,
+  email       TEXT NOT NULL,
+  topic       TEXT NOT NULL,
+  message     TEXT NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'open',
+  reply       TEXT,
+  created_at  INTEGER NOT NULL
+);

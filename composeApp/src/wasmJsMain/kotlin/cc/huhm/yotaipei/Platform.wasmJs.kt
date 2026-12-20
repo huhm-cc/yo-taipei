@@ -180,3 +180,82 @@ actual fun appFontFamily(): FontFamily = FontFamily(Font(Res.font.cubic_11, Font
 
 @Composable
 actual fun koreanFontFamily(): FontFamily = FontFamily(Font(Res.font.noto_sans_kr_regular, FontWeight.Normal))
+
+// ---------------- 網址路由 ----------------
+private fun jsPathname(): String = js("window.location.pathname")
+
+private fun jsSetPath(path: String, replace: Boolean) {
+    js("(function (p, r) { try { if (window.location.pathname === p) return; var q = window.location.search; if (r) history.replaceState(null, '', p + q); else history.pushState(null, '', p); } catch (e) { } })(path, replace)")
+}
+
+private fun jsOnPopState(cb: (String) -> Unit) {
+    js("window.addEventListener('popstate', function () { cb(window.location.pathname); })")
+}
+
+actual fun currentPath(): String? = jsPathname()
+
+actual fun setPath(path: String, replace: Boolean) = jsSetPath(path, replace)
+
+actual fun onPathChanged(listener: (String) -> Unit) = jsOnPopState(listener)
+
+// ---------------- Web Push ----------------
+private fun jsPushSupported(): Boolean =
+    js("('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window)")
+
+private fun jsPushStatus(cb: (String) -> Unit) {
+    js("""(function (cb) {
+        try {
+            if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) { cb('unsupported'); return; }
+            if (Notification.permission === 'denied') { cb('denied'); return; }
+            navigator.serviceWorker.getRegistration().then(function (reg) {
+                if (!reg) { cb('off'); return; }
+                reg.pushManager.getSubscription().then(function (s) { cb(s && Notification.permission === 'granted' ? 'on' : 'off'); }).catch(function () { cb('off'); });
+            }).catch(function () { cb('off'); });
+        } catch (e) { cb('unsupported'); }
+    })(cb)""")
+}
+
+private fun jsPushEnable(key: String, cb: (String) -> Unit) {
+    js("""(function (key, cb) {
+        try {
+            var b = key.replace(/-/g, '+').replace(/_/g, '/');
+            while (b.length % 4) b += '=';
+            var raw = atob(b);
+            var arr = new Uint8Array(raw.length);
+            for (var i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
+            Notification.requestPermission().then(function (p) {
+                if (p !== 'granted') { cb(''); return; }
+                navigator.serviceWorker.register('/sw.js').then(function () { return navigator.serviceWorker.ready; }).then(function (reg) {
+                    return reg.pushManager.getSubscription().then(function (old) {
+                        return old || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: arr });
+                    });
+                }).then(function (s) { cb(JSON.stringify(s)); }).catch(function () { cb(''); });
+            }).catch(function () { cb(''); });
+        } catch (e) { cb(''); }
+    })(key, cb)""")
+}
+
+private fun jsPushDisable(cb: (String) -> Unit) {
+    js("""(function (cb) {
+        try {
+            navigator.serviceWorker.getRegistration().then(function (reg) {
+                if (!reg) { cb(''); return; }
+                reg.pushManager.getSubscription().then(function (s) {
+                    if (!s) { cb(''); return; }
+                    var ep = s.endpoint;
+                    s.unsubscribe().then(function () { cb(ep); }).catch(function () { cb(ep); });
+                });
+            }).catch(function () { cb(''); });
+        } catch (e) { cb(''); }
+    })(cb)""")
+}
+
+private object WebPush : PushController {
+    override val supported: Boolean get() = jsPushSupported()
+    override fun status(cb: (String) -> Unit) = jsPushStatus(cb)
+    override fun enable(vapidKey: String, cb: (String?) -> Unit) = jsPushEnable(vapidKey) { cb(it.ifEmpty { null }) }
+    override fun disable(cb: (String?) -> Unit) = jsPushDisable { cb(it.ifEmpty { null }) }
+}
+
+@Composable
+actual fun rememberPushController(): PushController = WebPush

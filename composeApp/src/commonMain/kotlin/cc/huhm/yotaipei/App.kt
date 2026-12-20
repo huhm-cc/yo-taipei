@@ -33,6 +33,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -61,6 +64,48 @@ fun App() {
     val locate = rememberLocationRequester { app.onLocation(it) }
     app.locate = locate
     val sharedTrip = remember { startupParam("trip") }
+    val startPath = remember { Routes.normalize(currentPath()) }
+    // 未登入時：公開頁面（關於、更新紀錄、客服、條款）或登入／註冊
+    var publicPath by remember { mutableStateOf(startPath.takeIf { it in Routes.PUBLIC && it != "/signin" && it != "/signup" }) }
+    var authMode by remember { mutableStateOf(if (startPath == "/signin") "login" else "register") }
+
+    LaunchedEffect(Unit) {
+        if (session.loggedIn) {
+            app.openPath(startPath)
+        } else if (startPath != "/" && startPath !in Routes.PUBLIC && Routes.parse(startPath) != null) {
+            app.pendingPath = startPath
+            authMode = "login"
+        }
+        onPathChanged { p ->
+            val path = Routes.normalize(p)
+            if (session.loggedIn) {
+                app.openPath(path)
+            } else {
+                publicPath = path.takeIf { it in Routes.PUBLIC && it != "/signin" && it != "/signup" }
+                if (path == "/signin") authMode = "login"
+                if (path == "/signup") authMode = "register"
+            }
+        }
+    }
+
+    // 網址列跟著畫面走
+    val top = app.stack.lastOrNull()
+    LaunchedEffect(session.loggedIn, app.tab, top, publicPath, authMode) {
+        val path = when {
+            sharedTrip != null && !session.loggedIn -> return@LaunchedEffect
+            session.loggedIn -> Routes.pathOf(app.tab, top)
+            publicPath != null -> publicPath!!
+            else -> if (authMode == "login") "/signin" else "/signup"
+        }
+        setPath(path, replace = false)
+    }
+
+    LaunchedEffect(session.token) {
+        while (session.loggedIn) {
+            app.refreshUnread()
+            delay(60_000L)
+        }
+    }
 
     LaunchedEffect(session.token) {
         if (session.loggedIn) {
@@ -82,7 +127,8 @@ fun App() {
         Box(Modifier.fillMaxSize().background(c.bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
             when {
                 sharedTrip != null && !session.loggedIn -> TripPublicScreen(app, sharedTrip)
-                !session.loggedIn -> AuthScreen(app)
+                !session.loggedIn && publicPath != null -> PublicShell(app, publicPath!!, onClose = { publicPath = null }, onOpen = { publicPath = it })
+                !session.loggedIn -> AuthScreen(app, authMode, onMode = { authMode = it }, onOpen = { publicPath = it })
                 else -> MainShell(app)
             }
             app.dialog?.invoke()
@@ -223,6 +269,11 @@ private fun ContentHost(app: AppState) {
                 Route.AdSubmit -> AdSubmitScreen(app)
                 Route.MyAds -> MyAdsScreen(app)
                 Route.AdAdmin -> AdAdminScreen(app)
+                Route.About -> AboutScreen(app)
+                Route.Changelog -> ChangelogScreen()
+                Route.Support -> SupportScreen(app)
+                Route.Notifications -> NotificationsScreen(app)
+                is Route.Admin -> AdminScreen(app, route.section)
             }
         }
     }
@@ -259,4 +310,9 @@ private fun routeTitle(route: Route): String = when (route) {
     Route.AdSubmit -> t("免費刊登", "Free listing")
     Route.MyAds -> t("我的刊登", "My listings")
     Route.AdAdmin -> t("刊登審核", "Review listings")
+    Route.About -> t("關於遊台北", "About")
+    Route.Changelog -> t("更新紀錄", "Changelog")
+    Route.Support -> t("客服中心", "Support")
+    Route.Notifications -> t("通知", "Notifications")
+    is Route.Admin -> t("管理後台", "Admin")
 }

@@ -5,7 +5,14 @@ const ITERATIONS = 60_000;
 const SESSION_DAYS = 90;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 const USERNAME_RE = /^[a-zA-Z0-9_.]{3,24}$/;
-const RESERVED = new Set(['admin', 'administrator', 'yotaipei', 'support', 'official', 'root', 'system', 'help', 'api']);
+const RESERVED = new Set(['admin', 'administrator', 'support', 'official', 'root', 'system', 'help', 'api', 'about', 'changelog', 'signin', 'signup']);
+/** 官方帳號：藍勾勾＋管理員；只有 OFFICIAL_EMAILS（或 ADMIN_EMAILS）內的 Email 可以註冊 */
+export const OFFICIAL_USERNAME = 'yo.taipei';
+const looksOfficial = (u) => u.toLowerCase().replace(/[._]/g, '').includes('yotaipei');
+export const isOfficial = (username) => String(username || '').toLowerCase() === OFFICIAL_USERNAME;
+function officialEmails(env) {
+  return String(env.OFFICIAL_EMAILS || env.ADMIN_EMAILS || '').split(',').map((s) => s.trim().toLowerCase()).filter(Boolean);
+}
 
 const b64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf)));
 const randomB64 = (n) => b64(crypto.getRandomValues(new Uint8Array(n)));
@@ -38,7 +45,8 @@ export function publicAccount(row, env) {
     bio: row.bio || '',
     email: row.email,
     lang: row.lang || 'zh',
-    isAdmin: !!row.is_admin || adminEmails(env || {}).includes(String(row.email).toLowerCase()),
+    isAdmin: !!row.is_admin || isOfficial(row.username) || adminEmails(env || {}).includes(String(row.email).toLowerCase()),
+    verified: !!row.verified || isOfficial(row.username),
     createdAt: row.created_at,
   };
 }
@@ -77,6 +85,8 @@ export async function register({ request, db, env }) {
   if (!EMAIL_RE.test(email)) throw bad('Email 格式不正確', 'invalid_email');
   if (!USERNAME_RE.test(username)) throw bad('使用者名稱需為 3–24 個英文字母、數字、底線或句點', 'invalid_username');
   if (RESERVED.has(username.toLowerCase())) throw bad('這個使用者名稱無法使用', 'username_taken');
+  const official = isOfficial(username);
+  if (looksOfficial(username) && !(official && officialEmails(env).includes(email))) throw bad('這個使用者名稱保留給官方帳號', 'username_taken');
   validatePassword(password);
   await throttle(db, `reg:${clientIp(request)}`, 10, 3600_000);
   const exists = await db.first('SELECT email, username FROM accounts WHERE email = ? OR username = ?', [email, username]);
@@ -90,8 +100,8 @@ export async function register({ request, db, env }) {
   const t = now();
   const lang = body.lang === 'en' ? 'en' : 'zh';
   await db.execute(
-    'INSERT INTO accounts (id, email, username, display_name, bio, pass_hash, pass_salt, pass_iter, lang, is_admin, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)',
-    [id, email, username, username, '', hash, salt, ITERATIONS, lang, t, t],
+    'INSERT INTO accounts (id, email, username, display_name, bio, pass_hash, pass_salt, pass_iter, lang, is_admin, verified, created_at, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [id, email, username, official ? '遊台北 YoTaipei' : username, '', hash, salt, ITERATIONS, lang, official ? 1 : 0, official ? 1 : 0, t, t],
   );
   const token = await createSession(db, id, request);
   const row = await db.first('SELECT * FROM accounts WHERE id = ?', [id]);
@@ -109,6 +119,7 @@ export async function login({ request, db, env }) {
   if (!row) throw unauthorized('帳號或密碼不正確');
   const hash = await pbkdf2(password, row.pass_salt, row.pass_iter);
   if (!timingSafeEqual(hash, row.pass_hash)) throw unauthorized('帳號或密碼不正確');
+  if (row.banned_at) throw forbidden('這個帳號已被停權');
   const token = await createSession(db, row.id, request);
   db.execute('UPDATE accounts SET last_seen = ? WHERE id = ?', [now(), row.id]).catch(() => {});
   return { token, account: publicAccount(row, env) };
@@ -127,7 +138,7 @@ export async function currentAccount(request, db, env) {
     'SELECT a.* FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.expires_at > ?',
     [await sha256Hex(token), now()],
   );
-  if (!row) return null;
+  if (!row || row.banned_at) return null;
   const t = now();
   if (t - row.last_seen > 3600_000) db.execute('UPDATE accounts SET last_seen = ? WHERE id = ?', [t, row.id]).catch(() => {});
   return publicAccount(row, env);
@@ -228,6 +239,10 @@ export async function deleteAccount({ request, db, env }) {
     { sql: 'DELETE FROM itineraries WHERE account_id = ?', args: [id] },
     { sql: 'DELETE FROM ads WHERE account_id = ?', args: [id] },
     { sql: 'DELETE FROM uploads WHERE account_id = ?', args: [id] },
+    { sql: 'DELETE FROM notifications WHERE account_id = ? OR actor_id = ?', args: [id, id] },
+    { sql: 'DELETE FROM push_subs WHERE account_id = ?', args: [id] },
+    { sql: 'DELETE FROM thread_reports WHERE account_id = ?', args: [id] },
+    { sql: 'UPDATE support_tickets SET account_id = NULL WHERE account_id = ?', args: [id] },
     { sql: "UPDATE places SET created_by = NULL WHERE created_by = ?", args: [id] },
     { sql: 'DELETE FROM sessions WHERE account_id = ?', args: [id] },
     { sql: 'DELETE FROM accounts WHERE id = ?', args: [id] },

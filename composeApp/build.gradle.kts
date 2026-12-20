@@ -46,6 +46,7 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.androidx.activity.compose)
             implementation("androidx.core:core-ktx:1.15.0")
+            implementation("androidx.work:work-runtime-ktx:2.10.0")
             implementation(libs.kotlinx.coroutines.android)
             implementation(libs.ktor.client.okhttp)
         }

@@ -1,0 +1,197 @@
+// 管理後台：官方帳號 @yo.taipei 與管理員使用。串文、檢舉、會員、公告推播、客服
+import { bad, notFound, forbidden, now, readJson, uid, assertClean } from './util.js';
+import { requireAdmin, currentAccount, isOfficial } from './auth.js';
+import { broadcast, notifyModeration } from './push.js';
+
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
+
+export async function overview({ db, env, request }) {
+  await requireAdmin(request, db, env);
+  const day = now() - 86_400_000;
+  const r = await db.first(
+    `SELECT (SELECT COUNT(*) FROM accounts) AS accounts,
+            (SELECT COUNT(*) FROM accounts WHERE created_at > ?) AS newAccounts,
+            (SELECT COUNT(*) FROM accounts WHERE banned_at IS NOT NULL) AS banned,
+            (SELECT COUNT(*) FROM threads WHERE repost_of IS NULL) AS threads,
+            (SELECT COUNT(*) FROM threads WHERE repost_of IS NULL AND created_at > ?) AS newThreads,
+            (SELECT COUNT(*) FROM threads WHERE hidden = 1) AS hidden,
+            (SELECT COUNT(DISTINCT thread_id) FROM thread_reports WHERE status = 'open') AS openReports,
+            (SELECT COUNT(*) FROM ads WHERE status = 'pending') AS pendingAds,
+            (SELECT COUNT(*) FROM support_tickets WHERE status = 'open') AS openTickets,
+            (SELECT COUNT(*) FROM push_subs) AS pushSubs`,
+    [day, day],
+  );
+  return r;
+}
+
+const ADMIN_THREAD_SELECT = `SELECT t.id, t.content, t.image_url, t.hidden, t.parent_id, t.like_count, t.reply_count, t.created_at,
+  a.id AS account_id, a.username, a.display_name, a.verified, a.banned_at,
+  (SELECT COUNT(*) FROM thread_reports r WHERE r.thread_id = t.id AND r.status = 'open') AS open_reports,
+  (SELECT GROUP_CONCAT(DISTINCT r.reason) FROM thread_reports r WHERE r.thread_id = t.id AND r.status = 'open') AS reasons
+  FROM threads t JOIN accounts a ON a.id = t.account_id`;
+
+const mapAdminThread = (r) => ({
+  id: r.id,
+  content: r.content,
+  imageUrl: r.image_url || null,
+  hidden: !!r.hidden,
+  isReply: !!r.parent_id,
+  likeCount: r.like_count,
+  replyCount: r.reply_count,
+  createdAt: r.created_at,
+  author: { id: r.account_id, username: r.username, displayName: r.display_name, verified: !!r.verified || isOfficial(r.username), banned: !!r.banned_at },
+  openReports: r.open_reports || 0,
+  reasons: r.reasons ? String(r.reasons).split(',') : [],
+});
+
+export async function listThreads({ db, env, request, url }) {
+  await requireAdmin(request, db, env);
+  const filter = url.searchParams.get('filter') || 'reported';
+  const q = (url.searchParams.get('q') || '').trim();
+  const before = Number(url.searchParams.get('before')) || now() + 1;
+  const where = ['t.repost_of IS NULL', 't.created_at < ?'];
+  const args = [before];
+  if (filter === 'reported') where.push("EXISTS (SELECT 1 FROM thread_reports r WHERE r.thread_id = t.id AND r.status = 'open')");
+  if (filter === 'hidden') where.push('t.hidden = 1');
+  if (q) { where.push('(t.content LIKE ? OR a.username LIKE ?)'); args.push(`%${q}%`, `%${q}%`); }
+  const rows = await db.all(`${ADMIN_THREAD_SELECT} WHERE ${where.join(' AND ')} ORDER BY t.created_at DESC LIMIT 30`, args);
+  return { items: rows.map(mapAdminThread), nextBefore: rows.length === 30 ? rows[rows.length - 1].created_at : null };
+}
+
+/** 管理員處理串文：hide／unhide／dismiss（檢舉不成立），可選擇通知作者 */
+export async function moderateThread({ db, env, request, params, waitUntil }) {
+  await requireAdmin(request, db, env);
+  const body = await readJson(request, 3000);
+  const row = await db.first('SELECT id, account_id, content FROM threads WHERE id = ?', [params.id]);
+  if (!row) throw notFound('找不到這則串文');
+  const action = String(body.action || '');
+  if (action === 'hide' || action === 'unhide') {
+    await db.batch([
+      { sql: 'UPDATE threads SET hidden = ? WHERE id = ?', args: [action === 'hide' ? 1 : 0, row.id] },
+      { sql: "UPDATE thread_reports SET status = 'resolved' WHERE thread_id = ? AND status = 'open'", args: [row.id] },
+    ]);
+    if (action === 'hide' && body.notify !== false) {
+      await notifyModeration(db, env, waitUntil, row.account_id,
+        `你的一則串文因違反社群規範已被隱藏：「${String(row.content).slice(0, 30)}」`,
+        `One of your threads was hidden for breaking the community rules: "${String(row.content).slice(0, 30)}"`);
+    }
+  } else if (action === 'dismiss') {
+    await db.execute("UPDATE thread_reports SET status = 'dismissed' WHERE thread_id = ? AND status = 'open'", [row.id]);
+  } else {
+    throw bad('不支援的操作');
+  }
+  return { ok: true };
+}
+
+export async function listUsers({ db, env, request, url }) {
+  await requireAdmin(request, db, env);
+  const q = (url.searchParams.get('q') || '').trim();
+  const filter = url.searchParams.get('filter') || 'all';
+  const where = [];
+  const args = [];
+  if (q) { where.push('(username LIKE ? OR display_name LIKE ? OR email LIKE ?)'); args.push(`%${q}%`, `%${q}%`, `%${q}%`); }
+  if (filter === 'banned') where.push('banned_at IS NOT NULL');
+  if (filter === 'verified') where.push('verified = 1');
+  if (filter === 'admin') where.push('is_admin = 1');
+  const rows = await db.all(
+    `SELECT id, email, username, display_name, verified, is_admin, banned_at, created_at, last_seen,
+       (SELECT COUNT(*) FROM threads WHERE account_id = accounts.id AND repost_of IS NULL) AS posts
+     FROM accounts ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC LIMIT 50`,
+    args,
+  );
+  return {
+    items: rows.map((r) => ({
+      id: r.id, email: r.email, username: r.username, displayName: r.display_name,
+      verified: !!r.verified || isOfficial(r.username), isAdmin: !!r.is_admin || isOfficial(r.username),
+      banned: !!r.banned_at, official: isOfficial(r.username), posts: r.posts, createdAt: r.created_at, lastSeen: r.last_seen,
+    })),
+  };
+}
+
+/** 停權／解除、藍勾勾、管理員。官方帳號不能被修改 */
+export async function updateUser({ db, env, request, params, waitUntil }) {
+  const me = await requireAdmin(request, db, env);
+  const body = await readJson(request, 2000);
+  const row = await db.first('SELECT id, username FROM accounts WHERE id = ?', [params.id]);
+  if (!row) throw notFound('找不到這位會員');
+  if (isOfficial(row.username)) throw forbidden('官方帳號不能被修改');
+  if (row.id === me.id) throw bad('不能修改自己的權限');
+  const stmts = [];
+  if (typeof body.banned === 'boolean') {
+    stmts.push({ sql: 'UPDATE accounts SET banned_at = ? WHERE id = ?', args: [body.banned ? now() : null, row.id] });
+    if (body.banned) stmts.push({ sql: 'DELETE FROM sessions WHERE account_id = ?', args: [row.id] });
+  }
+  if (typeof body.verified === 'boolean') stmts.push({ sql: 'UPDATE accounts SET verified = ? WHERE id = ?', args: [body.verified ? 1 : 0, row.id] });
+  if (typeof body.admin === 'boolean') {
+    if (!isOfficial(me.username) && me.id !== 'admin-token') throw forbidden('只有官方帳號可以設定管理員');
+    stmts.push({ sql: 'UPDATE accounts SET is_admin = ? WHERE id = ?', args: [body.admin ? 1 : 0, row.id] });
+  }
+  if (!stmts.length) throw bad('沒有要修改的項目');
+  await db.batch(stmts);
+  if (body.verified === true) await notifyModeration(db, env, waitUntil, row.id, '你的帳號已獲得藍勾勾認證', 'Your account is now verified');
+  return { ok: true };
+}
+
+export async function sendBroadcast({ db, env, request, waitUntil }) {
+  await requireAdmin(request, db, env);
+  const body = await readJson(request, 5000);
+  const zhTitle = String(body.zhTitle || '').trim().slice(0, 60);
+  const zhBody = String(body.zhBody || '').trim().slice(0, 200);
+  if (!zhTitle || !zhBody) throw bad('請輸入標題與內容');
+  const url = body.url && String(body.url).startsWith('/') ? String(body.url).slice(0, 200) : null;
+  const n = await broadcast(db, env, waitUntil, {
+    zhTitle, zhBody,
+    enTitle: String(body.enTitle || '').trim().slice(0, 60) || null,
+    enBody: String(body.enBody || '').trim().slice(0, 200) || null,
+    url,
+  });
+  return { ok: true, devices: n };
+}
+
+// ---- 客服 ----
+const TOPICS = new Set(['account', 'bug', 'place', 'ads', 'privacy', 'other']);
+
+export async function createTicket({ db, env, request }) {
+  const acc = await currentAccount(request, db, env);
+  const body = await readJson(request, 6000);
+  const email = String(body.email || acc?.email || '').trim().toLowerCase();
+  const message = String(body.message || '').trim();
+  if (!EMAIL_RE.test(email)) throw bad('Email 格式不正確');
+  if (message.length < 5) throw bad('請描述你遇到的問題');
+  if (message.length > 2000) throw bad('內容最多 2000 字');
+  assertClean(message);
+  const recent = await db.first('SELECT COUNT(*) AS n FROM support_tickets WHERE email = ? AND created_at > ?', [email, now() - 3600_000]);
+  if ((recent?.n || 0) >= 5) throw bad('送出太頻繁，請稍後再試');
+  const id = uid('tk');
+  await db.execute('INSERT INTO support_tickets (id, account_id, email, topic, message, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [id, acc?.id || null, email, TOPICS.has(body.topic) ? body.topic : 'other', message, 'open', now()]);
+  return { ok: true, id };
+}
+
+export async function myTickets({ db, env, request }) {
+  const acc = await currentAccount(request, db, env);
+  if (!acc) return { items: [] };
+  const rows = await db.all('SELECT * FROM support_tickets WHERE account_id = ? ORDER BY created_at DESC LIMIT 20', [acc.id]);
+  return { items: rows.map(mapTicket) };
+}
+
+const mapTicket = (r) => ({ id: r.id, email: r.email, topic: r.topic, message: r.message, status: r.status, reply: r.reply || null, createdAt: r.created_at });
+
+export async function listTickets({ db, env, request, url }) {
+  await requireAdmin(request, db, env);
+  const status = url.searchParams.get('status') || 'open';
+  const rows = await db.all('SELECT * FROM support_tickets WHERE status = ? ORDER BY created_at DESC LIMIT 50', [status]);
+  return { items: rows.map(mapTicket) };
+}
+
+export async function answerTicket({ db, env, request, params, waitUntil }) {
+  await requireAdmin(request, db, env);
+  const body = await readJson(request, 4000);
+  const row = await db.first('SELECT * FROM support_tickets WHERE id = ?', [params.id]);
+  if (!row) throw notFound('找不到這筆客服單');
+  const reply = body.reply ? String(body.reply).trim().slice(0, 2000) : row.reply;
+  const status = body.status === 'open' ? 'open' : 'closed';
+  await db.execute('UPDATE support_tickets SET reply = ?, status = ? WHERE id = ?', [reply, status, row.id]);
+  if (row.account_id && body.reply) await notifyModeration(db, env, waitUntil, row.account_id, `客服回覆：${reply.slice(0, 80)}`, `Support replied: ${reply.slice(0, 80)}`);
+  return { ok: true };
+}

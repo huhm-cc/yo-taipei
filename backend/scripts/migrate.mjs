@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createDb, splitSql } from '../src/turso.js';
 
-const SCHEMA_VERSION = '2';
+const SCHEMA_VERSION = '3';
 const env = { TURSO_DATABASE_URL: process.env.TURSO_DATABASE_URL, TURSO_AUTH_TOKEN: process.env.TURSO_AUTH_TOKEN };
 if (!env.TURSO_DATABASE_URL) {
   console.error('請先設定環境變數 TURSO_DATABASE_URL（與 TURSO_AUTH_TOKEN）');
@@ -28,6 +28,7 @@ try {
 } catch { version = '0'; }
 
 if (Number(version) < 2) await runSql('migrations/002_reset.sql', read('../../database/migrations/002_reset.sql'));
+if (Number(version) === 2) await runSql('migrations/003_accounts.sql', read('../../database/migrations/003_accounts.sql'));
 await runSql('schema.sql', read('../../database/schema.sql'));
 await db.execute("INSERT INTO schema_meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [SCHEMA_VERSION]);
 

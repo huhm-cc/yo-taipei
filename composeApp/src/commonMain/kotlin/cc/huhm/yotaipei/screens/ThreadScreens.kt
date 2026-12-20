@@ -1,5 +1,12 @@
 package cc.huhm.yotaipei.screens
 
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Visibility
+import androidx.compose.material.icons.outlined.Flag
+import cc.huhm.yotaipei.ui.PixelSmall
+import cc.huhm.yotaipei.ui.DialogFrame
+import androidx.compose.ui.graphics.Color
+import cc.huhm.yotaipei.ui.NameWithBadge
 import cc.huhm.yotaipei.ui.PixelCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -97,6 +104,14 @@ fun FeedScreen(app: AppState) {
                 Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text(t("動態", "Threads"), style = Yo.type.display, color = c.text, modifier = Modifier.weight(1f))
                     IconAction(Icons.Outlined.Search, t("找人", "Find people"), { searching = !searching })
+                    Box {
+                        IconAction(Icons.Outlined.Notifications, t("通知", "Notifications"), { app.navigate(Route.Notifications) })
+                        if (app.unread > 0) {
+                            Box(
+                                Modifier.align(Alignment.TopEnd).padding(top = 6.dp, end = 4.dp).clip(PixelSmall).background(c.accent).padding(horizontal = 4.dp),
+                            ) { Text(if (app.unread > 99) "99+" else "${app.unread}", style = Yo.type.label, color = c.accentText) }
+                        }
+                    }
                 }
                 if (searching) UserSearch(app)
                 Segmented(listOf("foryou" to t("最新", "Latest"), "following" to t("追蹤中", "Following")), feed, { feed = it }, Modifier.padding(16.dp).fillMaxWidth())
@@ -132,18 +147,18 @@ fun FeedScreen(app: AppState) {
 @Composable
 private fun UserSearch(app: AppState) {
     var q by remember { mutableStateOf("") }
-    var results by remember { mutableStateOf(listOf<Pair<String, String>>()) }
+    var results by remember { mutableStateOf(listOf<cc.huhm.yotaipei.data.UserRef>()) }
     LaunchedEffect(q) {
         delay(300)
-        results = if (q.isBlank()) emptyList() else runCatching { app.api.searchUsers(q.trim()).items.map { it.username to it.displayName } }.getOrDefault(emptyList())
+        results = if (q.isBlank()) emptyList() else runCatching { app.api.searchUsers(q.trim()).items }.getOrDefault(emptyList())
     }
     Column(Modifier.padding(horizontal = 16.dp)) {
         Field(q, { q = it }, null, t("搜尋使用者", "Search people"), leading = Icons.Outlined.Search)
-        results.forEach { (u, n) ->
-            Row(Modifier.fillMaxWidth().clickable { app.navigate(Route.Profile(u)) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(n, 32.dp)
+        results.forEach { r ->
+            Row(Modifier.fillMaxWidth().clickable { app.navigate(Route.Profile(r.username)) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(r.displayName, 32.dp)
                 Spacer(Modifier.width(10.dp))
-                Column { Text(n, style = Yo.type.bodyStrong); Text("@$u", style = Yo.type.small, color = Yo.colors.textMuted) }
+                Column { NameWithBadge(r.displayName, r.verified); Text("@${r.username}", style = Yo.type.small, color = Yo.colors.textMuted) }
             }
         }
     }
@@ -190,7 +205,7 @@ fun ThreadCard(
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(post.author.displayName, style = Yo.type.bodyStrong, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    NameWithBadge(post.author.displayName, post.author.verified, modifier = Modifier.weight(1f, fill = false))
                     Spacer(Modifier.width(6.dp))
                     Text("@${post.author.username} · ${relativeTime(post.createdAt, l)}", style = Yo.type.small, color = c.textMuted, maxLines = 1)
                 }
@@ -226,7 +241,7 @@ fun ThreadCard(
                             Modifier.fillMaxWidth().clip(PixelCard).border(2.dp, c.ink.copy(alpha = 0.5f), PixelCard)
                                 .clickable { app.navigate(Route.ThreadDetail(q.id)) }.padding(12.dp),
                         ) {
-                            Text("${q.author.displayName} @${q.author.username}", style = Yo.type.small, color = c.textMuted)
+                            NameWithBadge("${q.author.displayName} @${q.author.username}", q.author.verified, Yo.type.small, c.textMuted)
                             Text(if (q.hidden) t("這則串文已被隱藏", "Hidden") else q.content, style = Yo.type.body, color = c.text, maxLines = 4, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -254,11 +269,58 @@ private fun ThreadActions(app: AppState, post: ThreadPost, onChanged: (ThreadPos
             IconAction(Icons.Outlined.Delete, t("刪除", "Delete"), {
                 app.act { app.api.deleteThread(post.id); onDeleted(); app.toast(app.tr("已刪除", "Deleted")) }
             }, tint = c.textMuted)
-        } else if (app.account?.isAdmin == true) {
-            IconAction(Icons.Outlined.VisibilityOff, t("隱藏", "Hide"), {
-                app.act { app.api.hideThread(post.id); onChanged(post.copy(hidden = true)) }
-            }, tint = c.textMuted)
+        } else {
+            if (app.account?.isAdmin == true) {
+                IconAction(if (post.hidden) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff, if (post.hidden) t("取消隱藏", "Unhide") else t("隱藏", "Hide"), {
+                    app.act {
+                        app.api.adminModerate(post.id, if (post.hidden) "unhide" else "hide")
+                        onChanged(post.copy(hidden = !post.hidden))
+                        app.toast(if (post.hidden) app.tr("已取消隱藏", "Visible again") else app.tr("已隱藏，並通知作者", "Hidden and the author was notified"))
+                    }
+                }, tint = c.textMuted)
+                IconAction(Icons.Outlined.Delete, t("刪除", "Delete"), {
+                    app.dialog = {
+                        DialogFrame(t("刪除這則串文？", "Delete this thread?"), { app.dialog = null }) {
+                            Text(t("管理員刪除後無法復原。", "This can't be undone."), style = Yo.type.body, color = c.textSecondary)
+                            Spacer(Modifier.height(16.dp))
+                            PrimaryButton(t("刪除", "Delete"), {
+                                app.dialog = null
+                                app.act { app.api.deleteThread(post.id); onDeleted(); app.toast(app.tr("已刪除", "Deleted")) }
+                            }, Modifier.fillMaxWidth())
+                        }
+                    }
+                }, tint = c.textMuted)
+            }
+            IconAction(Icons.Outlined.Flag, t("檢舉", "Report"), { app.dialog = { ReportDialog(app, post.id) } }, tint = c.textMuted)
         }
+    }
+}
+
+@Composable
+private fun ReportDialog(app: AppState, threadId: String) {
+    val reasons = listOf(
+        "spam" to t("垃圾訊息或廣告", "Spam or ads"),
+        "harassment" to t("騷擾或仇恨", "Harassment or hate"),
+        "false" to t("不實資訊", "False information"),
+        "illegal" to t("違法內容", "Illegal content"),
+        "other" to t("其他", "Something else"),
+    )
+    var picked by remember { mutableStateOf("spam") }
+    var note by remember { mutableStateOf("") }
+    DialogFrame(t("檢舉串文", "Report thread"), { app.dialog = null }) {
+        reasons.forEach { (id, label) ->
+            Row(Modifier.fillMaxWidth().clickable { picked = id }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(16.dp).clip(PixelSmall).background(if (picked == id) Yo.colors.accent else Yo.colors.surfaceAlt).border(2.dp, Yo.colors.ink, PixelSmall))
+                Spacer(Modifier.width(10.dp))
+                Text(label, style = Yo.type.body)
+            }
+        }
+        Field(note, { note = it }, null, t("補充說明（選填）", "Details (optional)"), Modifier.padding(top = 8.dp))
+        Spacer(Modifier.height(16.dp))
+        PrimaryButton(t("送出", "Send"), {
+            app.dialog = null
+            app.act { app.api.reportThread(threadId, picked, note.trim().ifEmpty { null }); app.toast(app.tr("已收到檢舉，官方會盡快處理", "Thanks, we'll review it soon")) }
+        }, Modifier.fillMaxWidth())
     }
 }
 
@@ -397,8 +459,10 @@ fun ProfileScreen(app: AppState, username: String) {
                 Column(Modifier.padding(16.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
-                            Text(p.displayName, style = Yo.type.display, color = c.text)
+                            NameWithBadge(p.displayName, p.verified, Yo.type.display, c.text)
                             Text("@${p.username}", style = Yo.type.body, color = c.textSecondary)
+                            if (p.verified) Text(if (p.username.equals("yo.taipei", true)) t("遊台北官方帳號", "Official YoTaipei account") else t("已認證帳號", "Verified account"), style = Yo.type.small, color = Color(0xFF2E75B6))
+                            if (p.banned) Text(t("已停權", "Suspended"), style = Yo.type.small, color = c.bad)
                         }
                         Avatar(p.displayName, 64.dp)
                     }

@@ -48,6 +48,11 @@ sealed class Route {
     data object AdSubmit : Route()
     data object MyAds : Route()
     data object AdAdmin : Route()
+    data object About : Route()
+    data object Changelog : Route()
+    data object Support : Route()
+    data object Notifications : Route()
+    data class Admin(val section: String = "overview") : Route()
 }
 
 class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
@@ -60,6 +65,9 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
     var toastMessage by mutableStateOf<String?>(null)
     var dialog by mutableStateOf<(@Composable () -> Unit)?>(null)
     var locating by mutableStateOf(false)
+    var unread by mutableStateOf(0)
+    /** 登入後要開的網址（例如未登入時打開 /toilet） */
+    var pendingPath: String? = null
 
     /** 由 App 注入的定位啟動器 */
     var locate: (() -> Unit)? = null
@@ -83,6 +91,20 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
         if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); return true }
         if (tab != Tab.Explore) { tab = Tab.Explore; return true }
         return false
+    }
+
+    /** 依網址打開畫面；回傳是否認得這個網址 */
+    fun openPath(path: String?): Boolean {
+        val target = Routes.parse(path) ?: return false
+        tab = target.tab
+        stack.clear()
+        target.route?.let { stack.add(it) }
+        return true
+    }
+
+    fun refreshUnread() {
+        if (!session.loggedIn) return
+        scope.launch { runCatching { api.notifications(nowMillis() - 1) }.onSuccess { unread = it.unread } }
     }
 
     fun selectTab(t: Tab) {
@@ -112,6 +134,9 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
         updateAccount(acc)
         stack.clear()
         tab = Tab.Explore
+        val p = pendingPath
+        pendingPath = null
+        if (p != null) openPath(p)
         refreshBasics()
     }
 

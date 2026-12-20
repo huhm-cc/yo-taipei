@@ -1,13 +1,14 @@
 // 串文（類 Threads）：發文、回覆樹、引用、轉發、按讚、追蹤、個人頁、圖片上傳
 import { bad, notFound, forbidden, now, readJson, uid, tooMany, assertClean, HttpError, isHttpUrl } from './util.js';
-import { requireAccount, currentAccount, requireAdmin } from './auth.js';
+import { requireAccount, currentAccount, requireAdmin, isOfficial } from './auth.js';
+import { notify } from './push.js';
 import { matchPlace } from './places.js';
 
 const MAX_LEN = 500;
 const DATA_URL_RE = /^data:(image\/(?:png|jpe?g|gif|webp));base64,([A-Za-z0-9+/=\s]+)$/;
 
-const SELECT = `SELECT t.*, a.username, a.display_name, p.name AS place_name, p.address AS place_address
-  FROM threads t JOIN accounts a ON a.id = t.account_id LEFT JOIN places p ON p.id = t.place_id`;
+const SELECT = `SELECT t.*, a.username, a.display_name, a.verified, p.name AS place_name, p.address AS place_address
+  FROM threads t JOIN accounts a ON a.id = t.account_id AND a.banned_at IS NULL LEFT JOIN places p ON p.id = t.place_id`;
 
 async function decorate(db, rows, viewerId) {
   if (!rows.length) return [];
@@ -30,7 +31,7 @@ async function decorate(db, rows, viewerId) {
   }
   const mapOne = (r, withQuote = true) => ({
     id: r.id,
-    author: { id: r.account_id, username: r.username, displayName: r.display_name },
+    author: { id: r.account_id, username: r.username, displayName: r.display_name, verified: !!r.verified || isOfficial(r.username) },
     content: r.hidden ? '' : r.content,
     hidden: !!r.hidden,
     imageUrl: r.hidden ? null : r.image_url || null,
@@ -51,7 +52,7 @@ async function decorate(db, rows, viewerId) {
     if (r.repost_of) {
       const o = byId.get(r.repost_of);
       if (!o) return null;
-      return { ...mapOne(o), repostedBy: { username: r.username, displayName: r.display_name, at: r.created_at }, feedId: r.id };
+      return { ...mapOne(o), repostedBy: { username: r.username, displayName: r.display_name, verified: !!r.verified || isOfficial(r.username), at: r.created_at }, feedId: r.id };
     }
     return { ...mapOne(r), feedId: r.id };
   }).filter(Boolean);
@@ -107,7 +108,7 @@ export async function getThread({ db, env, request, params }) {
   return { thread: main, ancestors: anc, replies: reps.map((r) => ({ ...r, firstReply: kidByParent.get(r.id) || null })) };
 }
 
-export async function createThread({ db, env, request }) {
+export async function createThread({ db, env, request, waitUntil }) {
   const acc = await requireAccount(request, db, env);
   const body = await readJson(request, 20_000);
   const content = String(body.content || '').trim();
@@ -122,14 +123,16 @@ export async function createThread({ db, env, request }) {
   if ((recent?.n || 0) >= 15) throw tooMany('發文太頻繁，請稍後再試');
   let parent = null;
   if (body.parentId) {
-    parent = await db.first('SELECT id, root_id, hidden FROM threads WHERE id = ? AND repost_of IS NULL', [String(body.parentId)]);
+    parent = await db.first('SELECT id, root_id, hidden, account_id FROM threads WHERE id = ? AND repost_of IS NULL', [String(body.parentId)]);
     if (!parent) throw notFound('要回覆的串文不存在');
   }
   let quoteId = null;
+  let quoteOwner = null;
   if (body.quoteId) {
-    const q = await db.first('SELECT id FROM threads WHERE id = ? AND repost_of IS NULL', [String(body.quoteId)]);
+    const q = await db.first('SELECT id, account_id FROM threads WHERE id = ? AND repost_of IS NULL', [String(body.quoteId)]);
     if (!q) throw notFound('要引用的串文不存在');
     quoteId = q.id;
+    quoteOwner = q.account_id;
   }
   const place = placeText ? await matchPlace(db, placeText) : null;
   const id = uid('th');
@@ -140,6 +143,9 @@ export async function createThread({ db, env, request }) {
   }];
   if (parent) stmts.push({ sql: 'UPDATE threads SET reply_count = reply_count + 1 WHERE id = ?', args: [parent.id] });
   await db.batch(stmts);
+  const wu = waitUntil || ((p) => p?.catch?.(() => {}));
+  if (parent) await notify(db, env, wu, { accountId: parent.account_id, kind: 'reply', actorId: acc.id, threadId: id }).catch(() => {});
+  if (quoteId) await notify(db, env, wu, { accountId: quoteOwner, kind: 'quote', actorId: acc.id, threadId: id }).catch(() => {});
   const [item] = await decorate(db, [await db.first(`${SELECT} WHERE t.id = ?`, [id])], acc.id);
   return { thread: item, matchedPlace: place ? { id: place.id, name: place.name } : null };
 }
@@ -162,9 +168,9 @@ export async function deleteThread({ db, env, request, params }) {
   return { ok: true };
 }
 
-export async function toggleLike({ db, env, request, params }) {
+export async function toggleLike({ db, env, request, params, waitUntil }) {
   const acc = await requireAccount(request, db, env);
-  const row = await db.first('SELECT id FROM threads WHERE id = ? AND repost_of IS NULL', [params.id]);
+  const row = await db.first('SELECT id, account_id FROM threads WHERE id = ? AND repost_of IS NULL', [params.id]);
   if (!row) throw notFound('找不到這則串文');
   const had = await db.first('SELECT 1 AS x FROM thread_likes WHERE thread_id = ? AND account_id = ?', [params.id, acc.id]);
   if (had) {
@@ -177,14 +183,15 @@ export async function toggleLike({ db, env, request, params }) {
       { sql: 'INSERT OR IGNORE INTO thread_likes (thread_id, account_id, created_at) VALUES (?, ?, ?)', args: [params.id, acc.id, now()] },
       { sql: 'UPDATE threads SET like_count = like_count + 1 WHERE id = ?', args: [params.id] },
     ]);
+    await notify(db, env, waitUntil || (() => {}), { accountId: row.account_id, kind: 'like', actorId: acc.id, threadId: row.id }).catch(() => {});
   }
   const r = await db.first('SELECT like_count FROM threads WHERE id = ?', [params.id]);
   return { liked: !had, likeCount: r?.like_count ?? 0 };
 }
 
-export async function toggleRepost({ db, env, request, params }) {
+export async function toggleRepost({ db, env, request, params, waitUntil }) {
   const acc = await requireAccount(request, db, env);
-  const row = await db.first('SELECT id FROM threads WHERE id = ? AND repost_of IS NULL AND hidden = 0', [params.id]);
+  const row = await db.first('SELECT id, account_id FROM threads WHERE id = ? AND repost_of IS NULL AND hidden = 0', [params.id]);
   if (!row) throw notFound('找不到這則串文');
   const had = await db.first('SELECT id FROM threads WHERE repost_of = ? AND account_id = ?', [params.id, acc.id]);
   if (had) {
@@ -197,6 +204,7 @@ export async function toggleRepost({ db, env, request, params }) {
       { sql: "INSERT INTO threads (id, account_id, repost_of, content, created_at) VALUES (?, ?, ?, '', ?)", args: [uid('rt'), acc.id, params.id, now()] },
       { sql: 'UPDATE threads SET repost_count = repost_count + 1 WHERE id = ?', args: [params.id] },
     ]);
+    await notify(db, env, waitUntil || (() => {}), { accountId: row.account_id, kind: 'repost', actorId: acc.id, threadId: row.id }).catch(() => {});
   }
   const r = await db.first('SELECT repost_count FROM threads WHERE id = ?', [params.id]);
   return { reposted: !had, repostCount: r?.repost_count ?? 0 };
@@ -204,8 +212,8 @@ export async function toggleRepost({ db, env, request, params }) {
 
 export async function getProfile({ db, env, request, params, url }) {
   const viewer = await currentAccount(request, db, env);
-  const acc = await db.first('SELECT id, username, display_name, bio, created_at FROM accounts WHERE username = ?', [params.username]);
-  if (!acc) throw notFound('找不到這位使用者');
+  const acc = await db.first('SELECT id, username, display_name, bio, verified, banned_at, created_at FROM accounts WHERE username = ?', [params.username]);
+  if (!acc || (acc.banned_at && !viewer?.isAdmin)) throw notFound('找不到這位使用者');
   const tab = url.searchParams.get('tab') || 'threads';
   const before = Number(url.searchParams.get('before')) || now() + 1;
   const where = tab === 'replies' ? 't.parent_id IS NOT NULL' : 't.parent_id IS NULL';
@@ -214,20 +222,23 @@ export async function getProfile({ db, env, request, params, url }) {
     `SELECT (SELECT COUNT(*) FROM follows WHERE followee_id = ?) AS followers, (SELECT COUNT(*) FROM follows WHERE follower_id = ?) AS following`, [acc.id, acc.id]);
   const following = viewer ? !!(await db.first('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ?', [viewer.id, acc.id])) : false;
   return {
-    profile: { id: acc.id, username: acc.username, displayName: acc.display_name, bio: acc.bio || '', createdAt: acc.created_at, followers: stats.followers, following: stats.following, followedByMe: following, isMe: viewer?.id === acc.id },
+    profile: { id: acc.id, username: acc.username, displayName: acc.display_name, bio: acc.bio || '', verified: !!acc.verified || isOfficial(acc.username), banned: !!acc.banned_at, createdAt: acc.created_at, followers: stats.followers, following: stats.following, followedByMe: following, isMe: viewer?.id === acc.id },
     items: await decorate(db, rows, viewer?.id),
     nextBefore: rows.length === 20 ? rows[rows.length - 1].created_at : null,
   };
 }
 
-export async function toggleFollow({ db, env, request, params }) {
+export async function toggleFollow({ db, env, request, params, waitUntil }) {
   const acc = await requireAccount(request, db, env);
   const target = await db.first('SELECT id FROM accounts WHERE username = ?', [params.username]);
   if (!target) throw notFound('找不到這位使用者');
   if (target.id === acc.id) throw bad('不能追蹤自己');
   const had = await db.first('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ?', [acc.id, target.id]);
   if (had) await db.execute('DELETE FROM follows WHERE follower_id = ? AND followee_id = ?', [acc.id, target.id]);
-  else await db.execute('INSERT OR IGNORE INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?)', [acc.id, target.id, now()]);
+  else {
+    await db.execute('INSERT OR IGNORE INTO follows (follower_id, followee_id, created_at) VALUES (?, ?, ?)', [acc.id, target.id, now()]);
+    await notify(db, env, waitUntil || (() => {}), { accountId: target.id, kind: 'follow', actorId: acc.id, url: `/@${acc.username}` }).catch(() => {});
+  }
   const n = await db.first('SELECT COUNT(*) AS n FROM follows WHERE followee_id = ?', [target.id]);
   return { following: !had, followers: n?.n ?? 0 };
 }
@@ -235,15 +246,35 @@ export async function toggleFollow({ db, env, request, params }) {
 export async function searchUsers({ db, url }) {
   const q = (url.searchParams.get('q') || '').trim();
   if (!q) return { items: [] };
-  const rows = await db.all('SELECT username, display_name, bio FROM accounts WHERE username LIKE ? OR display_name LIKE ? ORDER BY created_at DESC LIMIT 20', [`%${q}%`, `%${q}%`]);
-  return { items: rows.map((r) => ({ username: r.username, displayName: r.display_name, bio: r.bio })) };
+  const rows = await db.all('SELECT username, display_name, bio, verified FROM accounts WHERE banned_at IS NULL AND (username LIKE ? OR display_name LIKE ?) ORDER BY verified DESC, created_at DESC LIMIT 20', [`%${q}%`, `%${q}%`]);
+  return { items: rows.map((r) => ({ username: r.username, displayName: r.display_name, bio: r.bio, verified: !!r.verified || isOfficial(r.username) })) };
+}
+
+const REPORT_REASONS = new Set(['spam', 'harassment', 'false', 'illegal', 'other']);
+
+export async function reportThread({ db, env, request, params }) {
+  const acc = await requireAccount(request, db, env);
+  const body = await readJson(request, 3000);
+  const reason = REPORT_REASONS.has(body.reason) ? body.reason : 'other';
+  const row = await db.first('SELECT id FROM threads WHERE id = ?', [params.id]);
+  if (!row) throw notFound('找不到這則串文');
+  await db.execute(
+    `INSERT INTO thread_reports (id, thread_id, account_id, reason, note, status, created_at) VALUES (?, ?, ?, ?, ?, 'open', ?)
+     ON CONFLICT(thread_id, account_id) DO UPDATE SET reason = excluded.reason, note = excluded.note, status = 'open'`,
+    [uid('rp'), row.id, acc.id, reason, body.note ? String(body.note).slice(0, 300) : null, now()],
+  );
+  return { ok: true };
 }
 
 export async function hideThread({ db, env, request, params }) {
   await requireAdmin(request, db, env);
   const body = await readJson(request, 1000).catch(() => ({}));
-  await db.execute('UPDATE threads SET hidden = ? WHERE id = ?', [body.hidden === false ? 0 : 1, params.id]);
-  return { ok: true };
+  const hidden = body.hidden === false ? 0 : 1;
+  await db.batch([
+    { sql: 'UPDATE threads SET hidden = ? WHERE id = ?', args: [hidden, params.id] },
+    { sql: "UPDATE thread_reports SET status = 'resolved' WHERE thread_id = ? AND status = 'open'", args: [params.id] },
+  ]);
+  return { ok: true, hidden: !!hidden };
 }
 
 const b64ToBytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));

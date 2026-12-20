@@ -1,5 +1,6 @@
 package cc.huhm.yotaipei
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,6 +11,20 @@ class MainActivity : ComponentActivity() {
         AndroidApp.context = applicationContext
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) AndroidApp.pendingPath = pathFrom(intent)
         setContent { App() }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        pathFrom(intent)?.let { AndroidApp.deliverPath(it) }
+    }
+
+    /** 通知帶的 path，或 https://yotaipei.pages.dev/... 連結的路徑 */
+    private fun pathFrom(intent: Intent?): String? {
+        if (intent == null) return null
+        intent.getStringExtra("path")?.let { return it }
+        val data = intent.data ?: return null
+        return data.path?.takeIf { it.isNotBlank() }
     }
 }

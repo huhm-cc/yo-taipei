@@ -36,6 +36,13 @@ import java.util.Locale
 @SuppressLint("StaticFieldLeak")
 object AndroidApp {
     lateinit var context: Context
+    var pendingPath: String? = null
+    private var pathListener: ((String) -> Unit)? = null
+    fun setPathListener(l: (String) -> Unit) { pathListener = l }
+    fun deliverPath(path: String) {
+        val l = pathListener
+        if (l != null) l(path) else pendingPath = path
+    }
 }
 
 actual fun platformIsWeb(): Boolean = false
@@ -240,3 +247,114 @@ actual fun appFontFamily(): FontFamily = FontFamily.Default
 
 @Composable
 actual fun koreanFontFamily(): FontFamily = FontFamily.Default
+
+
+// ---------------- 路徑（通知／連結） ----------------
+actual fun currentPath(): String? = AndroidApp.pendingPath.also { AndroidApp.pendingPath = null }
+
+actual fun setPath(path: String, replace: Boolean) {}
+
+actual fun onPathChanged(listener: (String) -> Unit) = AndroidApp.setPathListener(listener)
+
+// ---------------- 通知（本機通知＋WorkManager 每 15 分鐘檢查） ----------------
+private const val PUSH_PREF = "push_enabled"
+private const val WORK_NAME = "yotaipei-notifications"
+
+private fun pushPrefs() = AndroidApp.context.getSharedPreferences("yotaipei", Context.MODE_PRIVATE)
+
+private fun notificationsAllowed(ctx: Context): Boolean =
+    Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+private fun schedulePolling(ctx: Context) {
+    val req = androidx.work.PeriodicWorkRequestBuilder<NotificationWorker>(15, java.util.concurrent.TimeUnit.MINUTES)
+        .setConstraints(androidx.work.Constraints.Builder().setRequiredNetworkType(androidx.work.NetworkType.CONNECTED).build())
+        .build()
+    androidx.work.WorkManager.getInstance(ctx).enqueueUniquePeriodicWork(WORK_NAME, androidx.work.ExistingPeriodicWorkPolicy.UPDATE, req)
+}
+
+@Composable
+actual fun rememberPushController(): PushController {
+    val pending = remember { arrayOfNulls<(String?) -> Unit>(1) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val cb = pending[0]
+        pending[0] = null
+        if (granted) {
+            pushPrefs().edit().putString(PUSH_PREF, "1").apply()
+            schedulePolling(AndroidApp.context)
+            cb?.invoke("local")
+        } else cb?.invoke(null)
+    }
+    return remember {
+        object : PushController {
+            override val supported: Boolean = true
+            override fun status(cb: (String) -> Unit) {
+                val ctx = AndroidApp.context
+                cb(if (pushPrefs().getString(PUSH_PREF, null) == "1" && notificationsAllowed(ctx)) "on" else "off")
+            }
+            override fun enable(vapidKey: String, cb: (String?) -> Unit) {
+                val ctx = AndroidApp.context
+                if (notificationsAllowed(ctx)) {
+                    pushPrefs().edit().putString(PUSH_PREF, "1").apply()
+                    schedulePolling(ctx)
+                    cb("local")
+                } else {
+                    pending[0] = cb
+                    launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+            override fun disable(cb: (String?) -> Unit) {
+                pushPrefs().edit().remove(PUSH_PREF).apply()
+                androidx.work.WorkManager.getInstance(AndroidApp.context).cancelUniqueWork(WORK_NAME)
+                cb(null)
+            }
+        }
+    }
+}
+
+/** 背景檢查新通知並顯示（App 沒開時也會跑，最短間隔 15 分鐘） */
+class NotificationWorker(ctx: Context, params: androidx.work.WorkerParameters) : androidx.work.CoroutineWorker(ctx, params) {
+    override suspend fun doWork(): androidx.work.ListenableWorker.Result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+        val prefs = applicationContext.getSharedPreferences("yotaipei", Context.MODE_PRIVATE)
+        val token = prefs.getString("session_token", null)
+        if (token.isNullOrBlank() || prefs.getString(PUSH_PREF, null) != "1") return@withContext androidx.work.ListenableWorker.Result.success()
+        val since = prefs.getString("notify_since", null)?.toLongOrNull() ?: (System.currentTimeMillis() - 3600_000L)
+        val en = prefs.getString("lang", null) == "en"
+        try {
+            val conn = java.net.URL("${BuildConfig.API_BASE.trimEnd('/')}/api/notifications?since=$since").openConnection() as java.net.HttpURLConnection
+            conn.setRequestProperty("Authorization", "Bearer $token")
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 20_000
+            if (conn.responseCode != 200) return@withContext androidx.work.ListenableWorker.Result.success()
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            val items = org.json.JSONObject(body).optJSONArray("items") ?: org.json.JSONArray()
+            var newest = since
+            val nm = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("social", if (en) "Activity" else "動態通知", NotificationManager.IMPORTANCE_DEFAULT))
+            for (i in (items.length() - 1) downTo 0) {
+                val n = items.getJSONObject(i)
+                val created = n.optLong("createdAt")
+                if (created > newest) newest = created
+                if (n.optBoolean("read") || !notificationsAllowed(applicationContext)) continue
+                val title = n.optString(if (en) "titleEn" else "titleZh")
+                val text = n.optString(if (en) "bodyEn" else "bodyZh")
+                val path = n.optString("url").takeIf { it.isNotBlank() && it != "null" }
+                    ?: n.optString("threadId").takeIf { it.isNotBlank() && it != "null" }?.let { "/t/$it" } ?: "/notifications"
+                val intent = Intent(applicationContext, MainActivity::class.java).putExtra("path", path).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                val pi = android.app.PendingIntent.getActivity(applicationContext, n.optString("id").hashCode(), intent, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+                val notif = NotificationCompat.Builder(applicationContext, "social")
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle(title)
+                    .setContentText(text)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+                    .setContentIntent(pi)
+                    .setAutoCancel(true)
+                    .build()
+                nm.notify(n.optString("id").hashCode(), notif)
+            }
+            prefs.edit().putString("notify_since", newest.toString()).apply()
+            androidx.work.ListenableWorker.Result.success()
+        } catch (e: Exception) {
+            androidx.work.ListenableWorker.Result.retry()
+        }
+    }
+}

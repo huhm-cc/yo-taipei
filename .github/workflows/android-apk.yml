@@ -30,7 +30,7 @@ jobs:
       YOTAIPEI_KEY_PASSWORD: ${{ secrets.YOTAIPEI_KEY_PASSWORD }}
       # APK 內建的 API 位址（Repository variables → YOTAIPEI_API_BASE）
       API_BASE: ${{ vars.YOTAIPEI_API_BASE }}
-      VERSION_NAME: 1.0.${{ github.run_number }}
+      VERSION_NAME: 2.2.${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
 
