@@ -342,22 +342,39 @@ export { isOpenAt };
 
 // ---------------- 下載頁：最新 APK（GitHub Releases，快取 10 分鐘） ----------------
 let releaseMemo = null;
+const RELEASES = 'https://github.com/huhm-cc/yo-taipei/releases';
 export async function appLatest({ env }) {
   if (releaseMemo && releaseMemo.exp > Date.now()) return releaseMemo.val;
-  const res = await (env.__fetch || fetch)('https://api.github.com/repos/huhm-cc/yo-taipei/releases/latest', {
-    headers: { 'User-Agent': 'yotaipei', Accept: 'application/vnd.github+json' },
-  });
-  if (!res.ok) throw new _HE(502, '暫時無法取得最新版本', 'upstream');
-  const r = await res.json();
-  const apk = (r.assets || []).find((a) => /\.apk$/i.test(a.name));
-  const val = {
-    version: String(r.tag_name || '').replace(/^v/, ''),
-    publishedAt: r.published_at ? Date.parse(r.published_at) : 0,
-    apkUrl: apk?.browser_download_url || null,
-    apkSize: apk?.size || 0,
-    downloads: apk?.download_count || 0,
-    releaseUrl: r.html_url || 'https://github.com/huhm-cc/yo-taipei/releases',
-  };
-  releaseMemo = { val, exp: Date.now() + 600_000 };
+  const f = env.__fetch || fetch;
+  let val = null;
+  // 1) GitHub API（有檔案大小、日期）；Cloudflare 共用 IP 常被限流，失敗就改用 2)
+  try {
+    const res = await f('https://api.github.com/repos/huhm-cc/yo-taipei/releases/latest', { headers: { 'User-Agent': 'yotaipei', Accept: 'application/vnd.github+json' } });
+    if (res.ok) {
+      const r = await res.json();
+      const apk = (r.assets || []).find((x) => /\.apk$/i.test(x.name));
+      val = {
+        version: String(r.tag_name || '').replace(/^v/, ''),
+        publishedAt: r.published_at ? Date.parse(r.published_at) : 0,
+        apkUrl: apk?.browser_download_url || null,
+        apkSize: apk?.size || 0,
+        downloads: apk?.download_count || 0,
+        releaseUrl: r.html_url || RELEASES,
+      };
+    }
+  } catch { /* fall through */ }
+  // 2) releases/latest 轉址帶有版本標籤，APK 檔名固定為 YoTaipei-v{版本}.apk
+  if (!val) {
+    try {
+      const res = await f(`${RELEASES}/latest`, { method: 'HEAD', redirect: 'manual', headers: { 'User-Agent': 'yotaipei' } });
+      const tag = (res.headers.get('location') || '').match(/\/tag\/(v?[\w.\-]+)/)?.[1];
+      if (tag) {
+        const v = tag.replace(/^v/, '');
+        val = { version: v, publishedAt: 0, apkUrl: `${RELEASES}/download/${tag}/YoTaipei-${tag}.apk`, apkSize: 0, downloads: 0, releaseUrl: `${RELEASES}/tag/${tag}` };
+      }
+    } catch { /* fall through */ }
+  }
+  val = val || { version: '', publishedAt: 0, apkUrl: null, apkSize: 0, downloads: 0, releaseUrl: `${RELEASES}/latest` };
+  releaseMemo = { val, exp: Date.now() + (val.version ? 600_000 : 60_000) };
   return val;
 }
