@@ -193,23 +193,38 @@ private fun installApk(ctx: Context, file: File): Boolean = runCatching {
 @SuppressLint("StaticFieldLeak")
 private var player: ExoPlayer? = null
 
+private var radioGen = 0
+
 actual fun radioPlay(url: String, hls: Boolean, onState: (String) -> Unit) {
     val ctx = AndroidApp.context
     radioStop()
+    val gen = ++radioGen
     val p = ExoPlayer.Builder(ctx).build().also { player = it }
+    val handler = Handler(Looper.getMainLooper())
+    var tries = 0
+    val item = MediaItem.Builder().setUri(url).apply { if (hls) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) }.build()
     p.addListener(object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
-            onState(when (state) { Player.STATE_BUFFERING -> "buffering"; Player.STATE_READY -> "playing"; Player.STATE_ENDED -> "ended"; else -> "idle" })
+            if (gen != radioGen) return
+            onState(when (state) { Player.STATE_BUFFERING -> "buffering"; Player.STATE_READY -> "playing"; Player.STATE_ENDED -> "buffering"; else -> "idle" })
+            if (state == Player.STATE_READY) tries = 0
         }
-        override fun onPlayerError(error: PlaybackException) { onState("error") }
+        override fun onPlayerError(error: PlaybackException) {
+            if (gen != radioGen) return
+            // 頻道剛醒來時播放清單是空的：等幾秒重試
+            tries++
+            if (tries > 15) { onState("error"); return }
+            onState("buffering")
+            handler.postDelayed({ if (gen == radioGen && player === p) { p.setMediaItem(item); p.prepare(); p.playWhenReady = true } }, 4000)
+        }
     })
-    val item = MediaItem.Builder().setUri(url).apply { if (hls) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) }.build()
     p.setMediaItem(item)
     p.prepare()
     p.playWhenReady = true
 }
 
 actual fun radioStop() {
+    radioGen++
     player?.let { it.stop(); it.release() }
     player = null
 }

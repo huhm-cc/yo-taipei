@@ -378,34 +378,57 @@ private fun jsRadioPlay(url: String, hls: Boolean, cb: (String) -> Unit): Unit =
     """{
     try {
         var w = window;
+        w.__yoRadioGen = (w.__yoRadioGen || 0) + 1;
+        var gen = w.__yoRadioGen;
         if (w.__yoHls) { try { w.__yoHls.destroy(); } catch (e) { } w.__yoHls = null; }
         var a = w.__yoAudio;
         if (!a) { a = new Audio(); a.preload = 'none'; w.__yoAudio = a; }
-        a.onplaying = function () { cb('playing'); };
-        a.onwaiting = function () { cb('buffering'); };
-        a.onerror = function () { cb('error'); };
-        a.onpause = function () { cb('idle'); };
+        var tries = 0;
+        var retry = function (fn) {
+            // 頻道剛醒來時播放清單是空的：等幾秒再試
+            if (gen !== w.__yoRadioGen) return;
+            tries++;
+            if (tries > 15) { cb('error'); return; }
+            cb('buffering');
+            setTimeout(function () { if (gen === w.__yoRadioGen) fn(); }, 4000);
+        };
+        a.onplaying = function () { if (gen === w.__yoRadioGen) { tries = 0; cb('playing'); } };
+        a.onwaiting = function () { if (gen === w.__yoRadioGen) cb('buffering'); };
+        a.onpause = function () { };
         cb('buffering');
-        var start = function () { var p = a.play(); if (p && p.catch) p.catch(function () { cb('error'); }); };
-        if (!hls || a.canPlayType('application/vnd.apple.mpegurl')) { a.src = url; start(); return; }
+        var start = function () { var p = a.play(); if (p && p.catch) p.catch(function () { }); };
+        var plain = function () {
+            a.onerror = function () { retry(plain); };
+            a.src = url; a.load(); start();
+        };
+        if (!hls) { plain(); return; }
         var go = function () {
-            if (!w.Hls || !w.Hls.isSupported()) { a.src = url; start(); return; }
-            var h = new w.Hls({ liveSyncDurationCount: 3, lowLatencyMode: false });
+            if (gen !== w.__yoRadioGen) return;
+            if (!w.Hls || !w.Hls.isSupported()) { plain(); return; }
+            a.onerror = null;
+            var h = new w.Hls({ liveSyncDurationCount: 2, manifestLoadingMaxRetry: 10, levelLoadingMaxRetry: 10, manifestLoadingRetryDelay: 3000, levelLoadingRetryDelay: 3000 });
             w.__yoHls = h;
-            h.on(w.Hls.Events.ERROR, function (ev, data) { if (data && data.fatal) cb('error'); });
-            h.loadSource(url); h.attachMedia(a); start();
+            h.on(w.Hls.Events.MANIFEST_PARSED, function () { start(); });
+            h.on(w.Hls.Events.ERROR, function (ev, data) {
+                if (!data || !data.fatal) return;
+                try { h.destroy(); } catch (e) { }
+                if (w.__yoHls === h) w.__yoHls = null;
+                retry(go);
+            });
+            h.loadSource(url); h.attachMedia(a);
+            start();
         };
         if (w.Hls) { go(); return; }
         var s = document.createElement('script');
         s.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js';
-        s.onload = go; s.onerror = function () { a.src = url; start(); };
+        s.onload = go; s.onerror = plain;
         document.head.appendChild(s);
     } catch (e) { cb('error'); }
 }""",
 )
 
 private fun jsRadioStop(): Unit = js(
-    """{ try { var w = window; if (w.__yoHls) { w.__yoHls.destroy(); w.__yoHls = null; } if (w.__yoAudio) { w.__yoAudio.pause(); w.__yoAudio.removeAttribute('src'); w.__yoAudio.load(); } } catch (e) { } }""",
+    """{ try { var w = window; w.__yoRadioGen = (w.__yoRadioGen || 0) + 1; if (w.__yoHls) { w.__yoHls.destroy(); w.__yoHls = null; } if (w.__yoAudio) { w.__yoAudio.pause(); w.__yoAudio.removeAttribute('src'); w.__yoAudio.load(); } } catch (e) { } }""",
 )
 
 private fun jsRadioLatency(): Double = js(
