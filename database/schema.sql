@@ -357,3 +357,5 @@ CREATE TABLE IF NOT EXISTS shop_cells (
 
 -- 官方帳號（每次部署都確保這兩個是 1）
 UPDATE accounts SET official = 1, verified = 1 WHERE username IN ('yo.taipei', 'founder') AND official = 0;
+-- @founder 也是管理員
+UPDATE accounts SET is_admin = 1 WHERE username = 'founder' AND is_admin = 0;
