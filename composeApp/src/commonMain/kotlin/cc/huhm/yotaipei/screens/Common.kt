@@ -155,7 +155,7 @@ fun PlaceRow(app: AppState, p: Place, modifier: Modifier = Modifier) {
                 Text(" · ", style = Yo.type.small, color = c.textMuted)
             }
             val meta = listOfNotNull(
-                categoryName(p.category, l),
+                if (l == cc.huhm.yotaipei.Lang.ZH && p.typeLabel.isNotBlank()) p.typeLabel else categoryName(p.category, l),
                 districtName(p.districtId, l).takeIf { it.isNotEmpty() },
                 budgetText(p.budget, l),
             ).joinToString(" · ")

@@ -55,6 +55,8 @@ sealed class Route {
     data object Support : Route()
     data object Notifications : Route()
     data class Admin(val section: String = "overview") : Route()
+    data object Nearby : Route()
+    data class Plan(val placeId: String?, val name: String? = null, val lat: Double? = null, val lng: Double? = null) : Route()
 }
 
 class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
@@ -68,6 +70,14 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
     var dialog by mutableStateOf<(@Composable () -> Unit)?>(null)
     var locating by mutableStateOf(false)
     var unread by mutableStateOf(0)
+    /** 附近商店（開著 App 時每分鐘更新） */
+    var nearby by mutableStateOf<cc.huhm.yotaipei.data.NearbyShops?>(null)
+    var nearbyLoading by mutableStateOf(false)
+    /** 最新一次定位（不限大台北） */
+    var liveLoc by mutableStateOf<Pair<Double, Double>?>(null)
+    /** 使用者拒絕定位後就不再每分鐘跳出詢問 */
+    var autoLocate = true
+    private var lastNearbyAt = 0L
     /** 探索頁篩選（與網址同步）；version 變了代表是從網址帶進來的 */
     var explore by mutableStateOf(ExploreFilters())
     var exploreVersion by mutableStateOf(0)
@@ -204,6 +214,7 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
 
     fun onLocation(result: Pair<Double, Double>?) {
         locating = false
+        if (result != null) liveLoc = result
         if (result != null) {
             val (la, ln) = result
             // 只接受大台北附近的座標，避免定位錯誤導致排序異常
@@ -212,6 +223,36 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
         val waiters = locationWaiters.toList()
         locationWaiters.clear()
         waiters.forEach { it(currentLocation()) }
+    }
+
+    /** 取得位置並更新附近商店；force = 使用者手動要求 */
+    fun tickNearby(force: Boolean = false) {
+        if (!autoLocate && !force) return
+        requestLocation { _ ->
+            val loc = liveLoc
+            if (loc == null) { if (!force) autoLocate = false; return@requestLocation }
+            autoLocate = true
+            refreshNearby(loc)
+        }
+    }
+
+    fun refreshNearby(loc: Pair<Double, Double>) {
+        if (nearbyLoading && nowMillis() - lastNearbyAt < 20_000) return
+        lastNearbyAt = nowMillis()
+        nearbyLoading = true
+        scope.launch {
+            try {
+                var r = api.nearbyShops(loc.first, loc.second, 600)
+                nearby = r
+                // 第一次到新區域時，背景還在抓資料：稍後再補一次
+                if (r.pending || (r.fetched > 0 && r.total < 5)) {
+                    kotlinx.coroutines.delay(8_000)
+                    r = api.nearbyShops(loc.first, loc.second, 600)
+                    nearby = r
+                }
+            } catch (e: CancellationException) { throw e } catch (_: Throwable) { }
+            nearbyLoading = false
+        }
     }
 
     fun currentLocation(): Pair<Double, Double>? {

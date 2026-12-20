@@ -695,3 +695,50 @@ data class AppRelease(val version: String = "", val publishedAt: Long = 0, val a
 
 @Serializable
 data class MailResult(val ok: Boolean = true, val mail: Boolean = false, val already: Boolean = false)
+
+// ---------------- 附近商店／地圖連結 ----------------
+@Serializable
+data class NearbyShops(val items: List<Place> = emptyList(), val total: Int = 0, val radius: Int = 500, val fetched: Int = 0, val pending: Boolean = false, val updatedAt: Long = 0)
+
+@Serializable
+data class LinkPlace(val place: Place, val matched: String = "")
+
+// ---------------- 交通規劃 ----------------
+@Serializable
+data class RoutePoint(val name: String? = null, val kind: String? = null, val lat: Double? = null, val lng: Double? = null, val time: String? = null)
+
+@Serializable
+data class RouteStep(
+    val kind: String,
+    val mode: String? = null,
+    val modeZh: String? = null,
+    val sub: String? = null,
+    val exit: String? = null,
+    val line: String? = null,
+    val lineLong: String? = null,
+    val color: String? = null,
+    val headsign: String? = null,
+    val from: RoutePoint = RoutePoint(),
+    val to: RoutePoint = RoutePoint(),
+    val stops: List<RoutePoint> = emptyList(),
+    val stopCount: Int = 0,
+    val minutes: Int = 0,
+    val meters: Int? = null,
+    val text: String = "",
+)
+
+@Serializable
+data class TransitRoute(
+    val minutes: Int = 0,
+    val start: String = "",
+    val end: String = "",
+    val transfers: Int = 0,
+    val walkMeters: Int = 0,
+    val fare: Int? = null,
+    val summary: String = "",
+    val modes: List<String> = emptyList(),
+    val steps: List<RouteStep> = emptyList(),
+)
+
+@Serializable
+data class RoutePlan(val from: RoutePoint = RoutePoint(), val to: RoutePoint = RoutePoint(), val depart: String = "", val routes: List<TransitRoute> = emptyList())

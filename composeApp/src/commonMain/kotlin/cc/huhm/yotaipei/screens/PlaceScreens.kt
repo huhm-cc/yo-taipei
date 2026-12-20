@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
+import androidx.compose.material.icons.outlined.Directions
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Language
@@ -111,6 +112,7 @@ fun PlaceDetailScreen(app: AppState, id: String) {
                         app.toast(if (r.duplicate) app.tr("一小時內已打過卡", "Already checked in this hour") else app.tr("已打卡", "Checked in"))
                     }
                 }, icon = Icons.Outlined.Place)
+                if (p.lat != null && p.lng != null) PrimaryButton(t("規劃", "Directions"), { app.navigate(Route.Plan(p.id, p.name, p.lat, p.lng)) }, icon = Icons.Outlined.Directions)
                 SecondaryButton(t("地圖", "Map"), { openMap(p.lat, p.lng, p.name + " " + (p.address ?: "")) }, icon = Icons.Outlined.Map)
                 SecondaryButton(t("分享", "Share"), { shareText("${p.name}\n${p.address ?: ""}\n${mapUrl(p.lat, p.lng, p.name + " " + (p.address ?: ""))}") }, icon = Icons.Outlined.Share)
             }
@@ -186,6 +188,7 @@ fun PlaceDetailScreen(app: AppState, id: String) {
                     "osm" -> "OpenStreetMap"
                     "wikidata" -> "Wikidata"
                     "community" -> t("使用者新增", "Added by users")
+                    "link" -> t("使用者分享的地圖連結", "Shared map link")
                     else -> t("遊台北編輯整理", "YoTaipei editors")
                 },
                 style = Yo.type.label, color = c.textMuted, modifier = Modifier.padding(horizontal = 16.dp),

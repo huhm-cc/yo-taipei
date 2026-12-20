@@ -170,6 +170,16 @@ class Api(private val session: Session) {
         send(HttpMethod.Post, "/api/places", IdResponse.serializer(), body = obj("name" to name, "marketId" to marketId, "note" to note))
     suspend fun favorite(id: String, on: Boolean) =
         send(if (on) HttpMethod.Post else HttpMethod.Delete, "/api/places/${id.enc()}/favorite", FavoriteResponse.serializer())
+    suspend fun nearbyShops(lat: Double, lng: Double, radius: Int = 500, grp: String? = null, q: String? = null) =
+        send(HttpMethod.Get, "/api/shops/nearby", NearbyShops.serializer(), mapOf("lat" to lat.toString(), "lng" to lng.toString(), "radius" to radius.toString(), "grp" to grp, "q" to q, "limit" to "120"))
+    suspend fun searchShops(q: String, lat: Double?, lng: Double?) =
+        send(HttpMethod.Get, "/api/shops/search", PlaceList.serializer(), mapOf("q" to q, "lat" to lat?.toString(), "lng" to lng?.toString()))
+    suspend fun placeFromLink(text: String) = send(HttpMethod.Post, "/api/shops/from-link", LinkPlace.serializer(), body = obj("url" to text))
+    suspend fun planRoute(fromLat: Double, fromLng: Double, fromName: String, toLat: Double, toLng: Double, toName: String, depart: String?) =
+        send(HttpMethod.Get, "/api/route", RoutePlan.serializer(), mapOf(
+            "flat" to fromLat.toString(), "flng" to fromLng.toString(), "fromName" to fromName,
+            "tlat" to toLat.toString(), "tlng" to toLng.toString(), "toName" to toName, "depart" to depart,
+        ))
     suspend fun favorites() = send(HttpMethod.Get, "/api/favorites", PlaceList.serializer())
     suspend fun rain(lat: Double?, lng: Double?) = send(HttpMethod.Get, "/api/rain", RainResponse.serializer(), mapOf("lat" to lat?.toString(), "lng" to lng?.toString()))
     suspend fun crowd(lat: Double?, lng: Double?) = send(HttpMethod.Get, "/api/crowd", CrowdResponse.serializer(), mapOf("lat" to lat?.toString(), "lng" to lng?.toString()))

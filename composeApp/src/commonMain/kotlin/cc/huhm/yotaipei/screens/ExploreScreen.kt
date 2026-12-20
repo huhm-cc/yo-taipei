@@ -29,6 +29,7 @@ import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Store
+import androidx.compose.material.icons.outlined.Storefront
 import androidx.compose.material.icons.outlined.BeachAccess
 import androidx.compose.material.icons.outlined.Autorenew
 import cc.huhm.yotaipei.ui.Icon
@@ -66,6 +67,7 @@ import cc.huhm.yotaipei.ui.EmptyState
 import cc.huhm.yotaipei.ui.ErrorState
 import cc.huhm.yotaipei.ui.Field
 import cc.huhm.yotaipei.ui.Hairline
+import cc.huhm.yotaipei.ui.SectionHeader
 import cc.huhm.yotaipei.ui.LineColors
 import cc.huhm.yotaipei.ui.Loading
 import cc.huhm.yotaipei.ui.Tag
@@ -130,6 +132,7 @@ fun ExploreScreen(app: AppState) {
             Spacer(Modifier.height(16.dp))
             ToolsGrid(app)
             Spacer(Modifier.height(20.dp))
+            NearbyStrip(app)
         }
         item {
             ChipRow {
@@ -288,6 +291,20 @@ private fun RainBars(w: Weather) {
     }
 }
 
+/** 首頁「你附近」：每分鐘跟著位置更新 */
+@Composable
+private fun NearbyStrip(app: AppState) {
+    val c = Yo.colors
+    val n = app.nearby ?: return
+    val items = n.items.take(5)
+    if (items.isEmpty()) return
+    SectionHeader(t("你附近的店", "Shops near you"), action = t("看全部 ${n.total}", "All ${n.total}"), onAction = { app.navigate(Route.Nearby) })
+    Column {
+        items.forEach { p -> PlaceRow(app, p); Hairline(Modifier.padding(start = 16.dp)) }
+    }
+    Spacer(Modifier.height(16.dp))
+}
+
 private data class Tool(val icon: ImageVector, val zh: String, val en: String, val route: Route)
 
 @Composable
@@ -296,6 +313,7 @@ private fun ToolsGrid(app: AppState) {
     val l = lang()
     val tools = listOf(
         Tool(Icons.Outlined.Explore, "地圖", "Map", Route.MapView),
+        Tool(Icons.Outlined.Storefront, "附近商店", "Nearby shops", Route.Nearby),
         Tool(Icons.Outlined.Collections, "懶人包", "Collections", Route.Themes),
         Tool(Icons.Outlined.Autorenew, "轉盤", "Spin", Route.Wheel),
         Tool(Icons.Outlined.Casino, "抽卡", "Draw", Route.Gacha),

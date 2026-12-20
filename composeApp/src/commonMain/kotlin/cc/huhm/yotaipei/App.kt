@@ -123,8 +123,11 @@ fun App() {
     LaunchedEffect(session.token) {
         if (session.loggedIn) {
             app.refreshBasics()
-            // 自動定位：登入後取得一次位置，用於附近搜尋與天氣
-            app.requestLocation()
+            // 自動定位：登入後取得位置，並在開著 App 時每分鐘更新附近商店
+            while (session.loggedIn) {
+                app.tickNearby()
+                delay(60_000L)
+            }
         }
     }
     LaunchedEffect(Unit) {
@@ -292,6 +295,8 @@ private fun ContentHost(app: AppState) {
                 Route.About -> AboutScreen(app)
                 Route.Download -> DownloadScreen(app)
                 Route.MapView -> MapScreen(app)
+                Route.Nearby -> cc.huhm.yotaipei.screens.NearbyScreen(app)
+                is Route.Plan -> cc.huhm.yotaipei.screens.RoutePlanScreen(app, route)
                 Route.Changelog -> ChangelogScreen()
                 Route.Support -> SupportScreen(app)
                 Route.Notifications -> NotificationsScreen(app)
@@ -335,6 +340,8 @@ private fun routeTitle(app: AppState, route: Route): String = when (route) {
     Route.About -> t("關於遊台北", "About")
     Route.Download -> t("下載 App", "Get the app")
     Route.MapView -> t("地圖", "Map")
+    Route.Nearby -> t("附近商店", "Nearby shops")
+    is Route.Plan -> t("交通規劃", "Directions")
     Route.Changelog -> t("更新紀錄", "Changelog")
     Route.Support -> t("客服中心", "Support")
     Route.Notifications -> t("通知", "Notifications")

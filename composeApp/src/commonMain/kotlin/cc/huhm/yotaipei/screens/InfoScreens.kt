@@ -82,6 +82,21 @@ data class ChangeEntry(val version: String, val date: String, val titleZh: Strin
 
 val CHANGELOG = listOf(
     ChangeEntry(
+        "1.1.0", "2026-12-20", "附近商店與交通規劃", "Nearby shops and directions",
+        listOf(
+            "新增「附近商店」：開著 App 每分鐘跟著位置更新身邊的店",
+            "搜尋找得到大台北幾乎所有店家，找不到的也會自動補進資料庫",
+            "貼上 Google 地圖、Apple 地圖或 OpenStreetMap 的分享連結，自動抓店名、地址和位置",
+            "地點頁新增「規劃」：顯示每一段轉乘、路線、站名、幾號出口出站、出站後步行路線與時間",
+        ),
+        listOf(
+            "New Nearby shops: updates every minute while the app is open",
+            "Search almost any shop in Greater Taipei",
+            "Paste a Google Maps, Apple Maps or OpenStreetMap link to add a place",
+            "New Directions on every place: transfers, lines, stations, exits and walking after you leave the station",
+        ),
+    ),
+    ChangeEntry(
         "1.0.0", "2026-12-20", "正式版", "First official release",
         listOf(
             "遊台北第一個正式版，網頁版與 Android 同步上線",
