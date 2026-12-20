@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import cc.huhm.yotaipei.data.Api
 import cc.huhm.yotaipei.t
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.decodeToImageBitmap
 import kotlin.math.PI
@@ -143,13 +144,15 @@ fun PixelMap(
         val y1 = floor(top + h / tilePx).toInt()
         val tiles = buildList { for (ty in y0..y1) for (tx in x0..x1) add(tx to ty) }
 
-        // 下載可見範圍的圖磚
-        tiles.forEach { (tx, ty) ->
+        // 下載可見範圍的圖磚（只在可見圖磚改變時才重新安排，拖曳時不會一直重啟）
+        val tileUrls = run {
             val max = 1 shl tz
-            if (ty in 0 until max) {
-                val url = "/api/tiles/$tz/${((tx % max) + max) % max}/$ty.png"
-                LaunchedEffect(url) {
-                    if (ImageMemoryCache.bitmaps[url] == null && ImageMemoryCache.failed[url] != true) {
+            tiles.filter { it.second in 0 until max }.map { (tx, ty) -> "/api/tiles/$tz/${((tx % max) + max) % max}/$ty.png" }
+        }
+        LaunchedEffect(tileUrls) {
+            kotlinx.coroutines.coroutineScope {
+                tileUrls.filter { ImageMemoryCache.bitmaps[it] == null && ImageMemoryCache.failed[it] != true }.forEach { url ->
+                    launch {
                         try {
                             ImageMemoryCache.bitmaps[url] = api.imageBytes(url).decodeToImageBitmap()
                         } catch (e: CancellationException) {
@@ -166,6 +169,10 @@ fun PixelMap(
             Offset(((lngToX(lng, tz) - left) * tilePx).toFloat(), ((latToY(lat, tz) - top) * tilePx).toFloat())
 
         val markerHit = with(density) { 24.dp.toPx() }
+        // 只畫畫面內（含一點邊界）的標記
+        val pad = with(density) { 40.dp.toPx() }
+        val visible = markers.filter { m -> val p = toScreen(m.lat, m.lng); p.x > -pad && p.y > -pad && p.x < w + pad && p.y < h + pad }
+        val tapState = androidx.compose.runtime.rememberUpdatedState(visible to { la: Double, ln: Double -> toScreen(la, ln) })
         val viewportCb = androidx.compose.runtime.rememberUpdatedState(onViewport)
         LaunchedEffect(w) {
             androidx.compose.runtime.snapshotFlow { Triple(cx, cy, z) }
@@ -210,12 +217,13 @@ fun PixelMap(
                         }
                     }
                 }
-                .pointerInput(markers, z, cx, cy) {
+                .pointerInput(Unit) {
                     detectTapGestures(
                         onDoubleTap = { setZoom(z + 1) },
                         onTap = { p ->
-                            val hit = markers.minByOrNull { (toScreen(it.lat, it.lng) - p).getDistance() }
-                            if (hit != null && (toScreen(hit.lat, hit.lng) - p).getDistance() < markerHit) {
+                            val (list, ts) = tapState.value
+                            val hit = list.minByOrNull { (ts(it.lat, it.lng) - p).getDistance() }
+                            if (hit != null && (ts(hit.lat, hit.lng) - p).getDistance() < markerHit) {
                                 if (selected == hit.id) hit.onClick?.invoke() else selected = hit.id
                             } else selected = null
                         },
@@ -252,7 +260,7 @@ fun PixelMap(
                     }
                 }
             }
-            markers.forEach { m -> pixelPin(toScreen(m.lat, m.lng), m.color ?: c.accent, c.ink, cell, m.id == selected) }
+            visible.forEach { m -> pixelPin(toScreen(m.lat, m.lng), m.color ?: c.accent, c.ink, cell, m.id == selected) }
             me?.let { (la, ln) ->
                 val p = toScreen(la, ln)
                 drawRect(Color.White, Offset(p.x - cell * 2, p.y - cell * 2), Size(cell * 4, cell * 4))
