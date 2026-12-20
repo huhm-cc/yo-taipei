@@ -136,14 +136,22 @@ class Api(private val session: Session) {
     suspend fun me() = send(HttpMethod.Get, "/api/me", MeResponse.serializer())
     suspend fun updateMe(displayName: String?, bio: String?, lang: String?) =
         send(HttpMethod.Put, "/api/me", MeResponse.serializer(), body = obj("displayName" to displayName, "bio" to bio, "lang" to lang))
+    suspend fun updateProfile(displayName: String, bio: String, location: String, website: String, avatarUrl: String?) =
+        send(
+            HttpMethod.Put, "/api/me", MeResponse.serializer(),
+            body = JsonObject(
+                mapOf(
+                    "displayName" to JsonPrimitive(displayName), "bio" to JsonPrimitive(bio),
+                    "location" to JsonPrimitive(location), "website" to JsonPrimitive(website),
+                    "avatarUrl" to if (avatarUrl == null) kotlinx.serialization.json.JsonNull else JsonPrimitive(avatarUrl),
+                ),
+            ),
+        )
     suspend fun changePassword(old: String, new: String) =
         send(HttpMethod.Post, "/api/me/password", OkResponse.serializer(), body = obj("oldPassword" to old, "newPassword" to new))
     suspend fun deleteAccount(password: String) = send(HttpMethod.Post, "/api/me/delete", OkResponse.serializer(), body = obj("password" to password))
 
     // ---------------- 基本資料 ----------------
-    suspend fun metroArrivals(station: String?) = send(HttpMethod.Get, "/api/metro/arrivals", MetroArrivals.serializer(), mapOf("station" to station))
-    suspend fun metroCrowding(line: String) = send(HttpMethod.Get, "/api/metro/crowding", MetroCrowding.serializer(), mapOf("line" to line))
-    suspend fun metroLostItems(q: String?) = send(HttpMethod.Get, "/api/metro/lost-items", LostItems.serializer(), mapOf("q" to q))
     suspend fun appLatest() = send(HttpMethod.Get, "/api/app/latest", AppRelease.serializer())
 
     suspend fun meta() = send(HttpMethod.Get, "/api/meta", Meta.serializer())

@@ -1,5 +1,6 @@
 package cc.huhm.yotaipei.screens
 
+import cc.huhm.yotaipei.ui.TextAction
 import cc.huhm.yotaipei.ui.NameWithBadge
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -75,7 +76,7 @@ fun MeScreen(app: AppState) {
                 NameWithBadge(acc?.displayName ?: "", acc?.verified == true, Yo.type.display, c.text)
                 Text("@${acc?.username ?: ""}", style = Yo.type.body, color = c.textSecondary)
             }
-            Avatar(acc?.displayName ?: "?", 64.dp)
+            Avatar(acc?.displayName ?: "?", 64.dp, acc?.avatarUrl)
         }
         if (!acc?.bio.isNullOrBlank()) Text(acc?.bio ?: "", style = Yo.type.body, modifier = Modifier.padding(horizontal = 16.dp))
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -139,24 +140,49 @@ private fun Stat(n: Int, label: String) {
 
 @Composable
 fun EditProfileScreen(app: AppState) {
+    val c = Yo.colors
     val acc = app.account
     var name by remember { mutableStateOf(acc?.displayName ?: "") }
     var bio by remember { mutableStateOf(acc?.bio ?: "") }
+    var location by remember { mutableStateOf(acc?.location ?: "") }
+    var website by remember { mutableStateOf(acc?.website ?: "") }
+    var avatar by remember { mutableStateOf(acc?.avatarUrl) }
+    var uploading by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    val picker = cc.huhm.yotaipei.rememberImagePicker { data ->
+        if (data != null) {
+            uploading = true
+            app.act {
+                try { avatar = app.api.upload(data).url } finally { uploading = false }
+            }
+        }
+    }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Avatar(name.ifBlank { acc?.username ?: "?" }, 80.dp, avatar)
+            Spacer(Modifier.width(16.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryButton(if (uploading) t("上傳中…", "Uploading…") else t("更換頭像", "Change photo"), { if (!uploading) picker() })
+                if (avatar != null) TextAction(t("移除頭像", "Remove photo"), { avatar = null }, color = c.textSecondary)
+            }
+        }
+        Text(t("頭像建議用正方形圖片，5MB 以內。", "Use a square image under 5MB."), style = Yo.type.small, color = c.textMuted)
         Field(name, { name = it.take(30) }, t("顯示名稱", "Display name"))
-        Field(bio, { bio = it.take(160) }, t("自我介紹", "Bio"), singleLine = false, minLines = 3)
+        Text("@${acc?.username ?: ""}", style = Yo.type.small, color = c.textMuted)
+        Field(bio, { bio = it.take(160) }, t("自我介紹", "Bio"), t("說說你自己，最多 160 字", "A little about you"), singleLine = false, minLines = 3)
+        Field(location, { location = it.take(30) }, t("所在地", "Location"), t("例如：大安區", "e.g. Da'an"))
+        Field(website, { website = it.take(200) }, t("個人網站", "Website"), "https://", keyboardType = androidx.compose.ui.text.input.KeyboardType.Uri)
         PrimaryButton(t("儲存", "Save"), {
             busy = true
             app.act {
                 try {
-                    val r = app.api.updateMe(name.trim(), bio.trim(), null)
+                    val r = app.api.updateProfile(name.trim(), bio.trim(), location.trim(), website.trim(), avatar)
                     app.updateAccount(r.account); app.stats = r.stats
                     app.toast(app.tr("已儲存", "Saved"))
                     app.back()
                 } finally { busy = false }
             }
-        }, Modifier.fillMaxWidth(), enabled = name.isNotBlank(), loading = busy)
+        }, Modifier.fillMaxWidth(), enabled = name.isNotBlank() && !uploading, loading = busy)
     }
 }
 

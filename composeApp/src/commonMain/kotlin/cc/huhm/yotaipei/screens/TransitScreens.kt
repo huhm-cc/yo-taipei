@@ -82,8 +82,6 @@ fun TransitScreen(app: AppState) {
             SecondaryButton(t("出境規劃", "To the airport"), { app.navigate(Route.Departure) }, Modifier.weight(1f), icon = Icons.Outlined.Flight)
         }
         Spacer(Modifier.height(8.dp))
-        SecondaryButton(t("全線到站・車廂擁擠度・遺失物", "Live arrivals, car crowding, lost items"), { app.navigate(Route.Metro()) }, Modifier.padding(horizontal = 16.dp).fillMaxWidth(), icon = Icons.Outlined.Train)
-        Spacer(Modifier.height(8.dp))
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (mode) {
                 "mrt" -> MetroPane(app)

@@ -88,7 +88,6 @@ object Routes {
             "about" -> RouteTarget(Tab.Me, Route.About)
             "download" -> RouteTarget(Tab.Me, Route.Download)
             "map" -> RouteTarget(Tab.Explore, Route.MapView)
-            "metro" -> RouteTarget(Tab.Transit, Route.Metro(b ?: "arrivals"))
             "changelog" -> RouteTarget(Tab.Me, Route.Changelog)
             "support" -> RouteTarget(Tab.Me, Route.Support)
             "notifications" -> RouteTarget(Tab.Me, Route.Notifications)
@@ -148,7 +147,6 @@ object Routes {
         Route.About -> "/about"
         Route.Download -> "/download"
         Route.MapView -> "/map"
-        is Route.Metro -> if (route.tab == "arrivals") "/metro" else "/metro/${route.tab}"
         Route.Changelog -> "/changelog"
         Route.Support -> "/support"
         Route.Notifications -> "/notifications"

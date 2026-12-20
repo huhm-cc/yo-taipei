@@ -94,7 +94,6 @@ jobs:
       ADMIN_TOKEN: ${{ secrets.ADMIN_TOKEN }}
       ADMIN_EMAILS: ${{ vars.ADMIN_EMAILS }}
       OFFICIAL_EMAILS: ${{ vars.OFFICIAL_EMAILS }}
-      OPENFUN_TOKEN: ${{ secrets.OPENFUN_TOKEN }}
       TURNSTILE_SECRET: ${{ secrets.TURNSTILE_SECRET }}
       RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
       MAIL_FROM: ${{ vars.MAIL_FROM }}
@@ -131,7 +130,7 @@ jobs:
       - name: Sync Pages secrets
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: |
-          for NAME in TURSO_DATABASE_URL TURSO_AUTH_TOKEN CWA_API_KEY NVIDIA_API_KEY TDX_CLIENT_ID TDX_CLIENT_SECRET ADMIN_TOKEN ADMIN_EMAILS OFFICIAL_EMAILS OPENFUN_TOKEN TURNSTILE_SECRET RESEND_API_KEY MAIL_FROM; do
+          for NAME in TURSO_DATABASE_URL TURSO_AUTH_TOKEN CWA_API_KEY NVIDIA_API_KEY TDX_CLIENT_ID TDX_CLIENT_SECRET ADMIN_TOKEN ADMIN_EMAILS OFFICIAL_EMAILS TURNSTILE_SECRET RESEND_API_KEY MAIL_FROM; do
             VALUE="${!NAME}"
             if [ -n "$VALUE" ]; then
               printf '%s' "$VALUE" | npx wrangler pages secret put "$NAME" --project-name "$PAGES_PROJECT" > /dev/null && echo "✔ $NAME"

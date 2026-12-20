@@ -134,6 +134,7 @@ fun App() {
         }
     }
 
+    androidx.compose.runtime.CompositionLocalProvider(cc.huhm.yotaipei.ui.LocalApi provides app.api) {
     YoTheme(dark = session.dark, lang = session.lang) {
         PlatformBackHandler(enabled = app.stack.isNotEmpty() || app.dialog != null || app.tab != Tab.Explore) { app.back() }
         val c = Yo.colors
@@ -152,6 +153,7 @@ fun App() {
             app.dialog?.invoke()
             ToastHost(app.toastMessage, onDone = { app.toastMessage = null }, modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 72.dp))
         }
+    }
     }
 }
 
@@ -203,7 +205,7 @@ private fun RouteBar(app: AppState) {
 private fun SideNav(app: AppState) {
     val c = Yo.colors
     Column(Modifier.width(240.dp).fillMaxHeight().padding(12.dp)) {
-        Text(t("遊台北", "YoTaipei"), style = Yo.type.title, color = c.text, modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp))
+        cc.huhm.yotaipei.ui.LogoLockup(28.dp, Modifier.padding(horizontal = 12.dp, vertical = 16.dp))
         for (item in NAV) {
             val on = app.tab == item.tab
             Row(
@@ -290,7 +292,6 @@ private fun ContentHost(app: AppState) {
                 Route.About -> AboutScreen(app)
                 Route.Download -> DownloadScreen(app)
                 Route.MapView -> MapScreen(app)
-                is Route.Metro -> MetroScreen(app, route.tab)
                 Route.Changelog -> ChangelogScreen()
                 Route.Support -> SupportScreen(app)
                 Route.Notifications -> NotificationsScreen(app)
@@ -334,7 +335,6 @@ private fun routeTitle(app: AppState, route: Route): String = when (route) {
     Route.About -> t("關於遊台北", "About")
     Route.Download -> t("下載 App", "Get the app")
     Route.MapView -> t("地圖", "Map")
-    is Route.Metro -> t("捷運即時", "Metro live")
     Route.Changelog -> t("更新紀錄", "Changelog")
     Route.Support -> t("客服中心", "Support")
     Route.Notifications -> t("通知", "Notifications")

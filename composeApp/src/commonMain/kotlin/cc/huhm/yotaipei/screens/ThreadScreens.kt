@@ -1,5 +1,6 @@
 package cc.huhm.yotaipei.screens
 
+import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Flag
@@ -156,7 +157,7 @@ private fun UserSearch(app: AppState) {
         Field(q, { q = it }, null, t("搜尋使用者", "Search people"), leading = Icons.Outlined.Search)
         results.forEach { r ->
             Row(Modifier.fillMaxWidth().clickable { app.navigate(Route.Profile(r.username)) }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Avatar(r.displayName, 32.dp)
+                Avatar(r.displayName, 32.dp, r.avatarUrl)
                 Spacer(Modifier.width(10.dp))
                 Column { NameWithBadge(r.displayName, r.verified); Text("@${r.username}", style = Yo.type.small, color = Yo.colors.textMuted) }
             }
@@ -171,7 +172,7 @@ private fun ComposePrompt(app: AppState) {
         Modifier.fillMaxWidth().clickable { app.navigate(Route.Compose()) }.padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(acc?.displayName ?: "?")
+        Avatar(acc?.displayName ?: "?", url = acc?.avatarUrl)
         Spacer(Modifier.width(12.dp))
         Text(t("分享你在台北的發現…", "Share something from Taipei…"), style = Yo.type.body, color = Yo.colors.textMuted)
     }
@@ -199,7 +200,7 @@ fun ThreadCard(
         }
         Row {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.clickable { app.navigate(Route.Profile(post.author.username)) }) { Avatar(post.author.displayName, if (compact) 28.dp else 36.dp) }
+                Box(Modifier.clickable { app.navigate(Route.Profile(post.author.username)) }) { Avatar(post.author.displayName, if (compact) 28.dp else 36.dp, post.author.avatarUrl) }
                 if (showLine) Box(Modifier.padding(top = 4.dp).width(2.dp).heightIn(min = 24.dp).fillMaxHeight().background(c.line))
             }
             Spacer(Modifier.width(12.dp))
@@ -346,7 +347,7 @@ fun ThreadDetailScreen(app: AppState, id: String) {
                 ThreadCard(app, d.thread, onChanged = { version++ }, onDeleted = { app.back() })
                 Hairline()
                 Row(Modifier.fillMaxWidth().clickable { app.navigate(Route.Compose(parentId = d.thread.id, preview = d.thread.content.take(80))) }.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Avatar(app.account?.displayName ?: "?", 28.dp)
+                    Avatar(app.account?.displayName ?: "?", 28.dp, app.account?.avatarUrl)
                     Spacer(Modifier.width(10.dp))
                     Text(t("回覆 ${d.thread.author.displayName}…", "Reply to ${d.thread.author.displayName}…"), style = Yo.type.body, color = Yo.colors.textMuted)
                 }
@@ -403,7 +404,7 @@ fun ComposeScreen(app: AppState, parentId: String?, quoteId: String?, preview: S
             }
         }
         Row(Modifier.padding(horizontal = 16.dp)) {
-            Avatar(app.account?.displayName ?: "?")
+            Avatar(app.account?.displayName ?: "?", url = app.account?.avatarUrl)
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(app.account?.displayName ?: "", style = Yo.type.bodyStrong)
@@ -464,9 +465,29 @@ fun ProfileScreen(app: AppState, username: String) {
                             if (p.verified) Text(if (p.username.equals("yo.taipei", true)) t("遊台北官方帳號", "Official YoTaipei account") else t("已認證帳號", "Verified account"), style = Yo.type.small, color = Color(0xFF2E75B6))
                             if (p.banned) Text(t("已停權", "Suspended"), style = Yo.type.small, color = c.bad)
                         }
-                        Avatar(p.displayName, 64.dp)
+                        if (p.username.equals("yo.taipei", true) && p.avatarUrl == null) cc.huhm.yotaipei.ui.LogoMark(64.dp)
+                        else Avatar(p.displayName, 64.dp, p.avatarUrl)
                     }
                     if (p.bio.isNotBlank()) { Spacer(Modifier.height(8.dp)); Text(p.bio, style = Yo.type.body) }
+                    val meta = listOfNotNull(p.location, p.website)
+                    if (meta.isNotEmpty()) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            p.location?.let { loc ->
+                                Icon(Icons.Outlined.Place, null, Modifier.size(14.dp), tint = c.textMuted)
+                                Text(loc, style = Yo.type.small, color = c.textMuted)
+                                Spacer(Modifier.width(12.dp))
+                            }
+                            p.website?.let { w ->
+                                Icon(Icons.Outlined.Link, null, Modifier.size(14.dp), tint = c.textMuted)
+                                Text(
+                                    w.removePrefix("https://").removePrefix("http://").trimEnd('/'),
+                                    style = Yo.type.small, color = c.accent, maxLines = 1,
+                                    modifier = Modifier.clickable { cc.huhm.yotaipei.openExternalUrl(w) },
+                                )
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     Text(t("${p.followers} 位粉絲 · 追蹤 ${p.following} 人", "${p.followers} followers · ${p.following} following"), style = Yo.type.small, color = c.textMuted)
                     Spacer(Modifier.height(12.dp))

@@ -324,8 +324,13 @@ fun Hairline(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun Avatar(name: String, size: Dp = 36.dp) {
+fun Avatar(name: String, size: Dp = 36.dp, url: String? = null) {
     val c = Yo.colors
+    val api = LocalApi.current
+    if (!url.isNullOrBlank() && api != null) {
+        RemoteImage(url, api, Modifier.size(size).clip(PixelRound).border(2.dp, c.ink, PixelRound))
+        return
+    }
     val letter = name.trim().take(1).uppercase().ifEmpty { "?" }
     val hue = (name.hashCode() and 0x7fffffff) % 5
     val bg = listOf(Color(0xFFE7DED3), Color(0xFFDCE5DE), Color(0xFFE3DCE6), Color(0xFFDDE2EA), Color(0xFFEADBD5))[hue]
@@ -438,6 +443,9 @@ fun DialogFrame(title: String, onDismiss: () -> Unit, content: @Composable Colum
         }
     }
 }
+
+/** 讓頭像等元件能下載圖片 */
+val LocalApi = androidx.compose.runtime.staticCompositionLocalOf<Api?> { null }
 
 object ImageMemoryCache {
     val bitmaps = mutableStateMapOf<String, ImageBitmap>()

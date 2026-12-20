@@ -82,6 +82,21 @@ data class ChangeEntry(val version: String, val date: String, val titleZh: Strin
 
 val CHANGELOG = listOf(
     ChangeEntry(
+        "2.6", "2026-12-20", "新 logo 與個人資料", "New logo and profiles",
+        listOf(
+            "遊台北有了自己的像素 logo：磚紅底上的台北 101",
+            "個人資料可以換頭像，加上所在地與個人網站，串文、通知都會顯示頭像",
+            "動態網址改為 /posts，舊連結會自動轉過去",
+            "移除捷運即時頁",
+        ),
+        listOf(
+            "A new pixel logo: Taipei 101 on brick red",
+            "Profiles now have photos, location and website; photos show on posts and notifications",
+            "The feed moved to /posts; old links redirect",
+            "Removed the metro live page",
+        ),
+    ),
+    ChangeEntry(
         "2.5", "2026-12-20", "像素地圖、忘記密碼與更安全", "Pixel map, password reset and safety",
         listOf(
             "新增像素風地圖 /map：附近店家景點、公廁等設施都能在地圖上看，店家頁也有小地圖",
@@ -101,16 +116,12 @@ val CHANGELOG = listOf(
         ),
     ),
     ChangeEntry(
-        "2.4", "2026-12-20", "下載頁與捷運即時資料", "Download page and live metro data",
+        "2.4", "2026-12-20", "下載頁", "Download page",
         listOf(
             "新增 /download 下載頁：Android APK、iPhone 與電腦安裝方式，Android 會提示是否有新版",
-            "新增 /metro 捷運即時：全線到站倒數、板南線／文湖線／其他路線車廂擁擠度（會提示哪節比較空）、捷運遺失物查詢",
-            "資料來源：臺北捷運公司，經歐噴資料庫轉接",
         ),
         listOf(
             "New /download page with the Android APK and install steps for iPhone and desktop; Android shows when an update is available",
-            "New /metro page: system-wide arrivals, car crowding for Bannan, Wenhu and other lines (with the emptiest car), and lost items",
-            "Data from Taipei Metro via OpenFun",
         ),
     ),
     ChangeEntry(
@@ -227,7 +238,7 @@ fun AboutScreen(app: AppState) {
         )
         YoCard(Modifier.fillMaxWidth(), onClick = if (loggedIn) ({ app.navigate(Route.Profile(OFFICIAL_USERNAME)) }) else null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Avatar("遊台北", 44.dp)
+                cc.huhm.yotaipei.ui.LogoMark(44.dp)
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
                     NameWithBadge("遊台北 YoTaipei", true)
@@ -508,7 +519,7 @@ private fun NotificationRow(app: AppState, n: AppNotification, l: Lang) {
         verticalAlignment = Alignment.Top,
     ) {
         Box {
-            if (n.actor != null) Avatar(n.actor.displayName, 40.dp)
+            if (n.actor != null) Avatar(n.actor.displayName, 40.dp, n.actor.avatarUrl)
             else Box(Modifier.size(40.dp).clip(PixelSmall).background(c.surfaceAlt), contentAlignment = Alignment.Center) { VerifiedBadge(20.dp) }
             Box(Modifier.align(Alignment.BottomEnd).size(18.dp).clip(PixelSmall).background(c.surface), contentAlignment = Alignment.Center) {
                 Icon(icon, null, Modifier.size(14.dp), tint = tint)

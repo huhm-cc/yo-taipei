@@ -8,7 +8,7 @@ import { matchPlace } from './places.js';
 const MAX_LEN = 500;
 const DATA_URL_RE = /^data:(image\/(?:png|jpe?g|gif|webp));base64,([A-Za-z0-9+/=\s]+)$/;
 
-const SELECT = `SELECT t.*, a.username, a.display_name, a.verified, p.name AS place_name, p.address AS place_address
+const SELECT = `SELECT t.*, a.username, a.display_name, a.verified, a.avatar_url, p.name AS place_name, p.address AS place_address
   FROM threads t JOIN accounts a ON a.id = t.account_id AND a.banned_at IS NULL LEFT JOIN places p ON p.id = t.place_id`;
 
 async function decorate(db, rows, viewerId) {
@@ -32,7 +32,7 @@ async function decorate(db, rows, viewerId) {
   }
   const mapOne = (r, withQuote = true) => ({
     id: r.id,
-    author: { id: r.account_id, username: r.username, displayName: r.display_name, verified: !!r.verified || isOfficial(r.username) },
+    author: { id: r.account_id, username: r.username, displayName: r.display_name, verified: !!r.verified || isOfficial(r.username), avatarUrl: r.avatar_url || null },
     content: r.hidden ? '' : r.content,
     hidden: !!r.hidden,
     imageUrl: r.hidden ? null : r.image_url || null,
@@ -214,7 +214,7 @@ export async function toggleRepost({ db, env, request, params, waitUntil }) {
 
 export async function getProfile({ db, env, request, params, url }) {
   const viewer = await currentAccount(request, db, env);
-  const acc = await db.first('SELECT id, username, display_name, bio, verified, banned_at, created_at FROM accounts WHERE username = ?', [params.username]);
+  const acc = await db.first('SELECT id, username, display_name, bio, verified, banned_at, avatar_url, location, website, created_at FROM accounts WHERE username = ?', [params.username]);
   if (!acc || (acc.banned_at && !viewer?.isAdmin)) throw notFound('找不到這位使用者');
   const tab = url.searchParams.get('tab') || 'threads';
   const before = Number(url.searchParams.get('before')) || now() + 1;
@@ -224,7 +224,7 @@ export async function getProfile({ db, env, request, params, url }) {
     `SELECT (SELECT COUNT(*) FROM follows WHERE followee_id = ?) AS followers, (SELECT COUNT(*) FROM follows WHERE follower_id = ?) AS following`, [acc.id, acc.id]);
   const following = viewer ? !!(await db.first('SELECT 1 AS x FROM follows WHERE follower_id = ? AND followee_id = ?', [viewer.id, acc.id])) : false;
   return {
-    profile: { id: acc.id, username: acc.username, displayName: acc.display_name, bio: acc.bio || '', verified: !!acc.verified || isOfficial(acc.username), banned: !!acc.banned_at, createdAt: acc.created_at, followers: stats.followers, following: stats.following, followedByMe: following, isMe: viewer?.id === acc.id },
+    profile: { id: acc.id, username: acc.username, displayName: acc.display_name, bio: acc.bio || '', verified: !!acc.verified || isOfficial(acc.username), banned: !!acc.banned_at, avatarUrl: acc.avatar_url || null, location: acc.location || null, website: acc.website || null, createdAt: acc.created_at, followers: stats.followers, following: stats.following, followedByMe: following, isMe: viewer?.id === acc.id },
     items: await decorate(db, rows, viewer?.id),
     nextBefore: rows.length === 20 ? rows[rows.length - 1].created_at : null,
   };
@@ -248,8 +248,8 @@ export async function toggleFollow({ db, env, request, params, waitUntil }) {
 export async function searchUsers({ db, url }) {
   const q = (url.searchParams.get('q') || '').trim();
   if (!q) return { items: [] };
-  const rows = await db.all('SELECT username, display_name, bio, verified FROM accounts WHERE banned_at IS NULL AND (username LIKE ? OR display_name LIKE ?) ORDER BY verified DESC, created_at DESC LIMIT 20', [`%${q}%`, `%${q}%`]);
-  return { items: rows.map((r) => ({ username: r.username, displayName: r.display_name, bio: r.bio, verified: !!r.verified || isOfficial(r.username) })) };
+  const rows = await db.all('SELECT username, display_name, bio, verified, avatar_url FROM accounts WHERE banned_at IS NULL AND (username LIKE ? OR display_name LIKE ?) ORDER BY verified DESC, created_at DESC LIMIT 20', [`%${q}%`, `%${q}%`]);
+  return { items: rows.map((r) => ({ username: r.username, displayName: r.display_name, bio: r.bio, verified: !!r.verified || isOfficial(r.username), avatarUrl: r.avatar_url || null })) };
 }
 
 const REPORT_REASONS = new Set(['spam', 'harassment', 'false', 'illegal', 'other']);

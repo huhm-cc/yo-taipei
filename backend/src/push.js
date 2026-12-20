@@ -213,7 +213,7 @@ export async function listNotifications({ db, env, request, url }) {
   const acc = await requireAccount(request, db, env);
   const since = Number(url.searchParams.get('since')) || 0;
   const rows = await db.all(
-    `SELECT n.*, a.username AS actor_username, a.display_name AS actor_name, a.verified AS actor_verified, t.content AS thread_content
+    `SELECT n.*, a.username AS actor_username, a.display_name AS actor_name, a.verified AS actor_verified, a.avatar_url AS actor_avatar, t.content AS thread_content
      FROM notifications n LEFT JOIN accounts a ON a.id = n.actor_id LEFT JOIN threads t ON t.id = n.thread_id
      WHERE n.account_id = ? AND n.created_at > ? ORDER BY n.created_at DESC LIMIT 50`,
     [acc.id, since],
@@ -227,7 +227,7 @@ export async function listNotifications({ db, env, request, url }) {
       return {
         id: r.id,
         kind: r.kind,
-        actor: r.actor_username ? { username: r.actor_username, displayName: r.actor_name, verified: !!r.actor_verified || isOfficial(r.actor_username) } : null,
+        actor: r.actor_username ? { username: r.actor_username, displayName: r.actor_name, verified: !!r.actor_verified || isOfficial(r.actor_username), avatarUrl: r.actor_avatar || null } : null,
         threadId: r.thread_id || null,
         snippet: r.thread_content ? String(r.thread_content).slice(0, 80) : null,
         titleZh: zh.title, bodyZh: zh.body, titleEn: en.title, bodyEn: en.body,

@@ -36,6 +36,9 @@ CREATE TABLE IF NOT EXISTS accounts (
   verified      INTEGER NOT NULL DEFAULT 0,
   banned_at     INTEGER,
   email_verified INTEGER NOT NULL DEFAULT 0,
+  avatar_url    TEXT,
+  location      TEXT,
+  website       TEXT,
   created_at    INTEGER NOT NULL,
   last_seen     INTEGER NOT NULL
 );

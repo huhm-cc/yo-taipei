@@ -304,7 +304,6 @@ private fun ToolsGrid(app: AppState) {
         Tool(Icons.Outlined.Map, "AI 行程", "AI plan", Route.Planner),
         Tool(Icons.Outlined.BeachAccess, "雨天", "Rain plan", Route.Rain),
         Tool(Icons.Outlined.MyLocation, "附近設施", "Facilities", Route.Facility("toilet")),
-        Tool(Icons.Outlined.Train, "捷運即時", "Metro live", Route.Metro()),
         Tool(Icons.Outlined.Download, "下載 App", "Get the app", Route.Download),
     )
     Column(Modifier.padding(horizontal = 12.dp)) {

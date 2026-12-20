@@ -81,7 +81,7 @@ fun AuthScreen(app: AppState, mode: String = "register", onMode: (String) -> Uni
     Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(horizontal = 24.dp, vertical = 40.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(t("遊台北", "YoTaipei"), style = Yo.type.display, color = c.text, modifier = Modifier.weight(1f))
+                cc.huhm.yotaipei.ui.LogoLockup(48.dp, Modifier.weight(1f))
                 TextAction(if (app.lang == Lang.ZH) "English" else "中文", { app.session.updateLang(if (app.lang == Lang.ZH) Lang.EN else Lang.ZH) }, color = c.textSecondary)
             }
             Text(t("找店、看捷運、雨天改道、和在地人聊台北", "Find places, check the MRT, dodge the rain and talk Taipei with locals"), style = Yo.type.body, color = c.textSecondary)

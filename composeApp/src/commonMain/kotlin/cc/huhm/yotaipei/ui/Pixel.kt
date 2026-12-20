@@ -272,3 +272,61 @@ fun NameWithBadge(
         }
     }
 }
+
+
+private val LOGO = listOf(
+    "...kkkkkkkkkkkkkkkkkk...",
+    "..krrrrrrrryrrrrrrrrrk..",
+    ".krrrrrrrrrkrrrrrrrrrrk.",
+    "krrrrrrrrrrkkrrrrrrrrrrk",
+    "krrrrrrrrrrkkrrrrrcrrrrk",
+    "krrrrrrrrrrkkrrrrcccrrrk",
+    "krrrrrrrrrkkkkrrcccccrrk",
+    "krrrrcrrrkkyykkrrrrrrrrk",
+    "krrrcccrrrkkkkrrrrrrrrrk",
+    "krrcccccrkkyykkrrrrrrrrk",
+    "krrrrrrrrrkkkkrrrrrrrrrk",
+    "krrrrrrrrkkyykkrrrrrrrrk",
+    "krrrrrrrrrkkkkrrrrrrrrrk",
+    "krrrrrrrrkkyykkrrrrrrrrk",
+    "krrrrrrrrrkkkkrrrrrrrrrk",
+    "krrrrrrrrkkyykkrrrrrrrrk",
+    "krrrrrrrrrkkkkrrrrrrrrrk",
+    "krrrrrrrrkkkkkkrrrrrrrrk",
+    "krrcccccrkkkkkkrcccccrrk",
+    "kcccccccccccccccccccccck",
+    "kcccccccccccccccccccccck",
+    ".kcccccccccccccccccccck.",
+    "..kcccccccccccccccccck..",
+    "...kkkkkkkkkkkkkkkkkk...",
+)
+
+/** 遊台北 logo：像素台北 101（磚紅底、炭黑框） */
+@Composable
+fun LogoMark(size: Dp = 32.dp, modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size).semantics { contentDescription = "遊台北" }) {
+        val cell = this.size.minDimension / 24f
+        LOGO.forEachIndexed { y, row ->
+            row.forEachIndexed { x, ch ->
+                val col = when (ch) {
+                    'r' -> Color(0xFFC85A32)
+                    'k' -> Color(0xFF22201E)
+                    'c' -> Color(0xFFFFFCF3)
+                    'y' -> Color(0xFFE8A817)
+                    else -> null
+                }
+                if (col != null) drawRect(col, Offset(x * cell, y * cell), Size(cell + 0.4f, cell + 0.4f))
+            }
+        }
+    }
+}
+
+/** logo＋「遊台北」字樣 */
+@Composable
+fun LogoLockup(size: Dp = 32.dp, modifier: Modifier = Modifier) {
+    androidx.compose.foundation.layout.Row(modifier, verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+        LogoMark(size)
+        androidx.compose.foundation.layout.Spacer(Modifier.size(10.dp))
+        androidx.compose.material3.Text("遊台北", style = if (size >= 48.dp) Yo.type.display else Yo.type.title, color = Yo.colors.text)
+    }
+}

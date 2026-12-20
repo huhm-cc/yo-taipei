@@ -49,6 +49,9 @@ export function publicAccount(row, env) {
     isAdmin: !!row.is_admin || isOfficial(row.username) || adminEmails(env || {}).includes(String(row.email).toLowerCase()),
     verified: !!row.verified || isOfficial(row.username),
     emailVerified: !!row.email_verified,
+    avatarUrl: row.avatar_url || null,
+    location: row.location || null,
+    website: row.website || null,
     createdAt: row.created_at,
   };
 }
@@ -198,6 +201,28 @@ export async function updateMe({ request, db, env }) {
     sets.push('bio = ?'); args.push(v);
   }
   if (body.lang !== undefined) { sets.push('lang = ?'); args.push(body.lang === 'en' ? 'en' : 'zh'); }
+  if (body.avatarUrl !== undefined) {
+    const v = body.avatarUrl ? String(body.avatarUrl) : '';
+    // 只接受自己上傳到遊台北的圖片
+    const m = v.match(/\/api\/uploads\/(img_[A-Za-z0-9_-]+)$/);
+    if (v && !m) throw bad('頭像圖片不正確');
+    if (m) {
+      const up = await db.first('SELECT id FROM uploads WHERE id = ? AND account_id = ?', [m[1], acc.id]);
+      if (!up) throw bad('頭像圖片不正確');
+    }
+    sets.push('avatar_url = ?'); args.push(m ? `/api/uploads/${m[1]}` : null);
+  }
+  if (body.location !== undefined) {
+    const v = String(body.location || '').trim();
+    if (v.length > 30) throw bad('所在地最多 30 個字');
+    sets.push('location = ?'); args.push(v || null);
+  }
+  if (body.website !== undefined) {
+    let v = String(body.website || '').trim();
+    if (v && !/^https?:\/\//i.test(v)) v = `https://${v}`;
+    if (v && (v.length > 200 || !/^https?:\/\/[^\s/$.?#].[^\s]*$/i.test(v))) throw bad('網站網址不正確');
+    sets.push('website = ?'); args.push(v || null);
+  }
   if (sets.length) await db.execute(`UPDATE accounts SET ${sets.join(', ')} WHERE id = ?`, [...args, acc.id]);
   return me({ request, db, env });
 }

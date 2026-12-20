@@ -23,6 +23,9 @@ data class Account(
     val isAdmin: Boolean = false,
     val verified: Boolean = false,
     val emailVerified: Boolean = false,
+    val avatarUrl: String? = null,
+    val location: String? = null,
+    val website: String? = null,
     val createdAt: Long = 0,
 )
 
@@ -57,7 +60,7 @@ data class AreaRef(val id: String, val nameZh: String, val nameEn: String)
 data class ThemeRef(val id: String, val titleZh: String, val titleEn: String, val count: Int = 0)
 
 @Serializable
-data class Features(val ai: Boolean = false, val aiModel: String = "", val cwa: Boolean = false, val tdx: Boolean = false, val metro: Boolean = false, val mail: Boolean = false, val turnstileSiteKey: String = "")
+data class Features(val ai: Boolean = false, val aiModel: String = "", val cwa: Boolean = false, val tdx: Boolean = false, val mail: Boolean = false, val turnstileSiteKey: String = "")
 
 @Serializable
 data class Meta(
@@ -202,7 +205,7 @@ data class RainResponse(val shelters: List<Shelter> = emptyList(), val places: L
 
 // ---------------- 串文 ----------------
 @Serializable
-data class Author(val id: String = "", val username: String = "", val displayName: String = "", val verified: Boolean = false)
+data class Author(val id: String = "", val username: String = "", val displayName: String = "", val verified: Boolean = false, val avatarUrl: String? = null)
 
 @Serializable
 data class PlaceRef(val id: String, val name: String = "", val address: String? = null)
@@ -263,6 +266,9 @@ data class Profile(
     val bio: String = "",
     val verified: Boolean = false,
     val banned: Boolean = false,
+    val avatarUrl: String? = null,
+    val location: String? = null,
+    val website: String? = null,
     val createdAt: Long = 0,
     val followers: Int = 0,
     val following: Int = 0,
@@ -274,7 +280,7 @@ data class Profile(
 data class ProfileResponse(val profile: Profile, val items: List<ThreadPost> = emptyList(), val nextBefore: Long? = null)
 
 @Serializable
-data class UserRef(val username: String, val displayName: String = "", val bio: String = "", val verified: Boolean = false)
+data class UserRef(val username: String, val displayName: String = "", val bio: String = "", val verified: Boolean = false, val avatarUrl: String? = null)
 
 @Serializable
 data class UserList(val items: List<UserRef> = emptyList())
@@ -609,7 +615,7 @@ data class AdList(val items: List<Ad> = emptyList())
 
 // ---------------- 通知與推播 ----------------
 @Serializable
-data class NotificationActor(val username: String = "", val displayName: String = "", val verified: Boolean = false)
+data class NotificationActor(val username: String = "", val displayName: String = "", val verified: Boolean = false, val avatarUrl: String? = null)
 
 @Serializable
 data class AppNotification(
@@ -682,25 +688,6 @@ data class TicketList(val items: List<SupportTicket> = emptyList())
 
 @Serializable
 data class TicketCreated(val ok: Boolean = true, val id: String = "")
-
-// ---------------- 台北捷運即時（歐噴） ----------------
-@Serializable
-data class MetroArrival(val station: String = "", val stationId: String? = null, val destination: String = "", val countdown: String = "", val seconds: Int? = null, val updatedAt: String? = null)
-
-@Serializable
-data class MetroArrivals(val source: String = "", val items: List<MetroArrival> = emptyList())
-
-@Serializable
-data class MetroCrowd(val train: String = "", val station: String = "", val direction: String = "", val cars: List<Double> = emptyList(), val updatedAt: String? = null)
-
-@Serializable
-data class MetroCrowding(val source: String = "", val line: String = "", val items: List<MetroCrowd> = emptyList())
-
-@Serializable
-data class LostItem(val name: String = "", val station: String = "", val date: String = "", val note: String = "")
-
-@Serializable
-data class LostItems(val source: String = "", val items: List<LostItem> = emptyList())
 
 // ---------------- 下載 ----------------
 @Serializable
