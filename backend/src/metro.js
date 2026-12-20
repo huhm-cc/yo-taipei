@@ -2,7 +2,7 @@
 // 需要 OPENFUN_TOKEN（https://data.openfun.tw/user 免費申請）。來源標示：CC-BY 歐噴資料庫, Metro.Taipei
 import { bad, HttpError } from './util.js';
 
-const BASE = 'https://metro-taipei.api.openfun.dev';
+const BASE = 'https://metro-taipei.api.openfun.app';
 const memo = new Map();
 
 async function openfun(env, path, ttlMs) {
@@ -85,7 +85,14 @@ export function mapCrowd(r) {
 
 const CROWD_LINES = { bannan: 'bannan', wenhu: 'wenhu', heavy: 'heavy' };
 
+/** 只回傳上游欄位名稱（不含資料值），方便確認格式 */
+function shape(raw) {
+  const arr = firstArray(raw) || [];
+  return { topKeys: raw && typeof raw === 'object' && !Array.isArray(raw) ? Object.keys(raw) : ['(array)'], count: arr.length, itemKeys: arr[0] ? Object.keys(arr[0]) : [] };
+}
+
 export async function arrivals({ env, url }) {
+  if (url.searchParams.get('shape') === '1') return shape(await openfun(env, '/trains/arrival', 15_000));
   const q = (url.searchParams.get('station') || '').trim().replace(/站$/, '');
   const raw = await openfun(env, '/trains/arrival', 15_000);
   let items = (firstArray(raw) || []).map(mapArrival).filter((a) => a.station);
@@ -98,12 +105,14 @@ export async function crowding({ env, url }) {
   const line = CROWD_LINES[url.searchParams.get('line') || 'bannan'];
   if (!line) throw bad('路線只支援 bannan、wenhu、heavy');
   const raw = await openfun(env, `/car-weight/${line}`, 30_000);
+  if (url.searchParams.get('shape') === '1') return shape(raw);
   return { source: 'Metro.Taipei／歐噴資料庫', line, items: (firstArray(raw) || []).map(mapCrowd).filter((c) => c.cars.length) };
 }
 
 export async function lostItems({ env, url }) {
   const q = (url.searchParams.get('q') || '').trim();
   const raw = await openfun(env, '/lost-items', 600_000);
+  if (url.searchParams.get('shape') === '1') return shape(raw);
   let items = (firstArray(raw) || []).map((r) => ({
     name: String(pick(r, 'ItemName', 'item_name', 'Name', 'Item', 'name') ?? ''),
     station: String(pick(r, 'StationName', 'station_name', 'Location', 'Place', 'location') ?? ''),
