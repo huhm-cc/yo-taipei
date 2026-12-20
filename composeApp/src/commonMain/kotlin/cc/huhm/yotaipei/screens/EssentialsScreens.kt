@@ -1,5 +1,6 @@
 package cc.huhm.yotaipei.screens
 
+import cc.huhm.yotaipei.ui.PixelCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +17,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Accessible
@@ -32,7 +32,7 @@ import androidx.compose.material.icons.outlined.Phone
 import androidx.compose.material.icons.outlined.Receipt
 import androidx.compose.material.icons.outlined.PanTool
 import androidx.compose.material.icons.outlined.Wc
-import androidx.compose.material3.Icon
+import cc.huhm.yotaipei.ui.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -94,7 +94,7 @@ fun EssentialsScreen(app: AppState) {
         Text(t("便利", "Essentials"), style = Yo.type.display, color = c.text, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
         // 求助大字卡放最上面，緊急時一眼找到
         Row(
-            Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(c.text).clickable { app.navigate(Route.HelpCard) }.padding(16.dp),
+            Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(PixelCard).background(c.text).clickable { app.navigate(Route.HelpCard) }.padding(16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -109,10 +109,10 @@ fun EssentialsScreen(app: AppState) {
                 Row(Modifier.fillMaxWidth()) {
                     row.forEach { e ->
                         Column(
-                            Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { app.navigate(Route.Facility(e.type)) }.padding(vertical = 10.dp),
+                            Modifier.weight(1f).clip(PixelCard).clickable { app.navigate(Route.Facility(e.type)) }.padding(vertical = 10.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)).background(c.surface), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(48.dp).clip(PixelCard).background(c.surface), contentAlignment = Alignment.Center) {
                                 Icon(e.icon, null, Modifier.size(22.dp), tint = c.textSecondary)
                             }
                             Spacer(Modifier.height(6.dp))
@@ -257,7 +257,7 @@ fun HelpCardScreen(app: AppState) {
             if (p != null) {
                 val text = when (target) { "en" -> p.en; "ja" -> p.ja; "ko" -> p.ko; else -> p.zh }
                 Column(
-                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(c.surface).padding(24.dp),
+                    Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(PixelCard).background(c.surface).padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(

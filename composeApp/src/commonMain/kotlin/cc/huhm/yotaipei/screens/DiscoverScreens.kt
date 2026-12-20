@@ -1,5 +1,6 @@
 package cc.huhm.yotaipei.screens
 
+import cc.huhm.yotaipei.ui.PixelCard
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
@@ -23,7 +24,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Stop
@@ -219,9 +219,9 @@ fun GachaScreen(app: AppState) {
                     .widthIn(max = 320.dp)
                     .fillMaxWidth()
                     .aspectRatio(0.68f)
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(PixelCard)
                     .background(if (p == null) c.text else c.surface)
-                    .border(1.dp, c.line, RoundedCornerShape(20.dp))
+                    .border(2.dp, c.ink.copy(alpha = 0.5f), PixelCard)
                     .padding(24.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {

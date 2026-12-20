@@ -7,8 +7,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import cc.huhm.yotaipei.res.Res
 import cc.huhm.yotaipei.res.noto_sans_kr_regular
-import cc.huhm.yotaipei.res.noto_sans_tc_medium
-import cc.huhm.yotaipei.res.noto_sans_tc_regular
+import cc.huhm.yotaipei.res.cubic_11
 import org.jetbrains.compose.resources.Font
 
 // ---------------- Kotlin/Wasm ↔ JavaScript 互通 ----------------
@@ -177,11 +176,7 @@ actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
 }
 
 @Composable
-actual fun appFontFamily(): FontFamily = FontFamily(
-    Font(Res.font.noto_sans_tc_regular, FontWeight.Normal),
-    Font(Res.font.noto_sans_tc_medium, FontWeight.Medium),
-    Font(Res.font.noto_sans_tc_medium, FontWeight.SemiBold),
-)
+actual fun appFontFamily(): FontFamily = FontFamily(Font(Res.font.cubic_11, FontWeight.Normal))
 
 @Composable
 actual fun koreanFontFamily(): FontFamily = FontFamily(Font(Res.font.noto_sans_kr_regular, FontWeight.Normal))

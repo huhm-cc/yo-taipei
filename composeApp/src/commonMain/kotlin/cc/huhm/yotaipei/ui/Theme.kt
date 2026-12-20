@@ -17,9 +17,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import cc.huhm.yotaipei.Lang
 import cc.huhm.yotaipei.LocalLang
-import cc.huhm.yotaipei.appFontFamily
+import cc.huhm.yotaipei.res.Res
+import cc.huhm.yotaipei.res.cubic_11
+import org.jetbrains.compose.resources.Font
 
-// 方向：台北雨後的街——騎樓磁磚的灰、招牌的朱紅、捷運路線色。介面保持安靜，顏色留給路線與天氣。
+// 方向：16-bit 掌機裡的台北——米白紙、炭黑描邊、硬邊陰影、招牌磚紅；夜間是夜市燈火。
 @Immutable
 data class YoColors(
     val bg: Color,
@@ -39,46 +41,61 @@ data class YoColors(
     val bad: Color,
     val scrim: Color,
     val dark: Boolean,
+    val ink: Color,
+    val shadow: Color,
+    val skyTop: Color,
+    val skyMid: Color,
+    val skyLow: Color,
 )
 
 val LightColors = YoColors(
-    bg = Color(0xFFF7F5F2),
-    surface = Color(0xFFFFFFFF),
-    surfaceAlt = Color(0xFFEFECE7),
-    line = Color(0x141C1917),
-    text = Color(0xFF1C1917),
-    textSecondary = Color(0xFF57534E),
-    textMuted = Color(0xFF8A847D),
-    accent = Color(0xFFB93815),
-    accentText = Color(0xFFFFFFFF),
-    accentSoft = Color(0xFFF7E6DF),
-    primaryButton = Color(0xFFB93815),
-    primaryButtonText = Color(0xFFFFFFFF),
-    good = Color(0xFF2F7D4F),
-    warn = Color(0xFFA16207),
-    bad = Color(0xFFB42318),
-    scrim = Color(0x66000000),
+    bg = Color(0xFFF7F3E8),
+    surface = Color(0xFFFFFCF3),
+    surfaceAlt = Color(0xFFEFE7D3),
+    line = Color(0x3322201E),
+    text = Color(0xFF22201E),
+    textSecondary = Color(0xFF5A5148),
+    textMuted = Color(0xFF8C8273),
+    accent = Color(0xFFC85A32),
+    accentText = Color(0xFFFFFCF3),
+    accentSoft = Color(0xFFF6DCCF),
+    primaryButton = Color(0xFFC85A32),
+    primaryButtonText = Color(0xFFFFFCF3),
+    good = Color(0xFF3E8E5A),
+    warn = Color(0xFFB7791F),
+    bad = Color(0xFFB83A2E),
+    scrim = Color(0x8822201E),
     dark = false,
+    ink = Color(0xFF22201E),
+    shadow = Color(0xFF22201E),
+    skyTop = Color(0xFF8FC6E8),
+    skyMid = Color(0xFFB9DDF0),
+    skyLow = Color(0xFFF4E3B5),
 )
 
 val DarkColors = YoColors(
-    bg = Color(0xFF141312),
-    surface = Color(0xFF1C1B19),
-    surfaceAlt = Color(0xFF262421),
-    line = Color(0x1AF5F3EF),
-    text = Color(0xFFF2EFEA),
-    textSecondary = Color(0xFFB9B2A9),
-    textMuted = Color(0xFF8A847D),
-    accent = Color(0xFFF08A5D),
-    accentText = Color(0xFF1C1917),
-    accentSoft = Color(0xFF3A2620),
-    primaryButton = Color(0xFFF2EFEA),
-    primaryButtonText = Color(0xFF1C1917),
+    bg = Color(0xFF17140F),
+    surface = Color(0xFF231F19),
+    surfaceAlt = Color(0xFF2E2820),
+    line = Color(0x40F3E7D0),
+    text = Color(0xFFF3E7D0),
+    textSecondary = Color(0xFFC8B89A),
+    textMuted = Color(0xFF8F806A),
+    accent = Color(0xFFF08A24),
+    accentText = Color(0xFF17140F),
+    accentSoft = Color(0xFF3A2A18),
+    primaryButton = Color(0xFFF08A24),
+    primaryButtonText = Color(0xFF17140F),
     good = Color(0xFF6CC08B),
-    warn = Color(0xFFE0B252),
+    warn = Color(0xFFE8B84A),
     bad = Color(0xFFF2836B),
-    scrim = Color(0x99000000),
+    scrim = Color(0xAA000000),
     dark = true,
+    ink = Color(0xFF5C4E3C),
+    shadow = Color(0xFF000000),
+    skyTop = Color(0xFF10202E),
+    skyMid = Color(0xFF1C2E3A),
+    skyLow = Color(0xFF3A2E22),
 )
 
 /** 捷運路線色（簽名細節：路線色條） */
@@ -107,14 +124,14 @@ data class YoType(
 )
 
 fun buildType(family: FontFamily) = YoType(
-    display = TextStyle(fontFamily = family, fontSize = 28.sp, lineHeight = 36.sp, fontWeight = FontWeight.Medium),
-    title = TextStyle(fontFamily = family, fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.Medium),
-    heading = TextStyle(fontFamily = family, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Medium),
+    display = TextStyle(fontFamily = family, fontSize = 30.sp, lineHeight = 38.sp, fontWeight = FontWeight.Normal),
+    title = TextStyle(fontFamily = family, fontSize = 20.sp, lineHeight = 28.sp, fontWeight = FontWeight.Normal),
+    heading = TextStyle(fontFamily = family, fontSize = 16.sp, lineHeight = 24.sp, fontWeight = FontWeight.Normal),
     body = TextStyle(fontFamily = family, fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal),
-    bodyStrong = TextStyle(fontFamily = family, fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Medium),
+    bodyStrong = TextStyle(fontFamily = family, fontSize = 15.sp, lineHeight = 22.sp, fontWeight = FontWeight.Normal),
     small = TextStyle(fontFamily = family, fontSize = 13.sp, lineHeight = 18.sp, fontWeight = FontWeight.Normal),
-    label = TextStyle(fontFamily = family, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
-    number = TextStyle(fontFamily = family, fontSize = 32.sp, lineHeight = 36.sp, fontWeight = FontWeight.Medium),
+    label = TextStyle(fontFamily = family, fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Normal),
+    number = TextStyle(fontFamily = family, fontSize = 33.sp, lineHeight = 38.sp, fontWeight = FontWeight.Normal),
 )
 
 val LocalYoColors = staticCompositionLocalOf { LightColors }
@@ -130,7 +147,7 @@ object Yo {
 @Composable
 fun YoTheme(dark: Boolean, lang: Lang, content: @Composable () -> Unit) {
     val colors = if (dark) DarkColors else LightColors
-    val type = buildType(appFontFamily())
+    val type = buildType(FontFamily(Font(Res.font.cubic_11, FontWeight.Normal)))
     val scheme = if (dark) {
         darkColorScheme(primary = colors.accent, background = colors.bg, surface = colors.surface, onSurface = colors.text, onBackground = colors.text)
     } else {

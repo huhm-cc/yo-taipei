@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="paper">#F7F5F2</color>
-    <color name="ink">#1C1917</color>
-    <color name="vermilion">#B93815</color>
+    <color name="paper">#F7F3E8</color>
+    <color name="charcoal">#22201E</color>
+    <color name="brick">#C85A32</color>
 </resources>

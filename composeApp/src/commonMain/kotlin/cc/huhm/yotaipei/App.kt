@@ -1,5 +1,7 @@
 package cc.huhm.yotaipei
 
+import androidx.compose.ui.draw.drawBehind
+import cc.huhm.yotaipei.ui.PixelControl
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Explore
@@ -27,7 +28,7 @@ import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Train
-import androidx.compose.material3.Icon
+import cc.huhm.yotaipei.ui.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -119,7 +120,6 @@ private fun MainShell(app: AppState) {
             Column(Modifier.fillMaxSize()) {
                 RouteBar(app)
                 Box(Modifier.weight(1f).fillMaxWidth()) { ContentHost(app) }
-                Hairline()
                 BottomNav(app)
             }
         }
@@ -146,15 +146,15 @@ private fun SideNav(app: AppState) {
                 Modifier
                     .fillMaxWidth()
                     .height(40.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (on) c.surfaceAlt else c.bg)
+                    .clip(PixelControl)
+                    .background(if (on) c.accent else c.bg)
                     .clickable { app.selectTab(item.tab) }
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(item.icon, null, Modifier.size(18.dp), tint = if (on) c.text else c.textSecondary)
+                Icon(item.icon, null, Modifier.size(18.dp), tint = if (on) c.accentText else c.textSecondary)
                 Spacer(Modifier.width(10.dp))
-                Text(if (app.lang == Lang.ZH) item.zh else item.en, style = Yo.type.body, color = if (on) c.text else c.textSecondary)
+                Text(if (app.lang == Lang.ZH) item.zh else item.en, style = Yo.type.body, color = if (on) c.accentText else c.textSecondary)
             }
             Spacer(Modifier.height(4.dp))
         }
@@ -164,7 +164,7 @@ private fun SideNav(app: AppState) {
 @Composable
 private fun BottomNav(app: AppState) {
     val c = Yo.colors
-    Row(Modifier.fillMaxWidth().height(60.dp).background(c.surface), horizontalArrangement = Arrangement.SpaceAround) {
+    Row(Modifier.fillMaxWidth().height(60.dp).background(c.surface).drawBehind { drawRect(c.ink, size = androidx.compose.ui.geometry.Size(size.width, 2.dp.toPx())) }, horizontalArrangement = Arrangement.SpaceAround) {
         for (item in NAV) {
             val on = app.tab == item.tab && app.stack.isEmpty()
             Column(

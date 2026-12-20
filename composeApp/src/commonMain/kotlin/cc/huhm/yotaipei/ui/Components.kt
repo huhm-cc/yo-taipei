@@ -27,11 +27,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -62,8 +60,8 @@ import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.decodeToImageBitmap
 
-val CardShape = RoundedCornerShape(14.dp)
-val ControlShape = RoundedCornerShape(10.dp)
+val CardShape: androidx.compose.ui.graphics.Shape = PixelCard
+val ControlShape: androidx.compose.ui.graphics.Shape = PixelControl
 
 @Composable
 fun YoCard(
@@ -75,9 +73,10 @@ fun YoCard(
     val c = Yo.colors
     Column(
         modifier
+            .hardShadow(CardShape, c.shadow, 4.dp)
             .clip(CardShape)
             .background(c.surface)
-            .border(1.dp, c.line, CardShape)
+            .border(2.dp, c.ink, CardShape)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .padding(padding),
         content = content,
@@ -98,8 +97,10 @@ fun PrimaryButton(
     Row(
         modifier
             .heightIn(min = 44.dp)
+            .hardShadow(ControlShape, if (active) c.shadow else Color.Transparent, 3.dp)
             .clip(ControlShape)
             .background(if (active) c.primaryButton else c.surfaceAlt)
+            .border(2.dp, if (active) c.ink else c.line, ControlShape)
             .clickable(enabled = active, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
@@ -130,9 +131,10 @@ fun SecondaryButton(
     Row(
         modifier
             .heightIn(min = 44.dp)
+            .hardShadow(ControlShape, if (enabled) c.shadow else Color.Transparent, 3.dp)
             .clip(ControlShape)
-            .border(1.dp, if (danger) c.bad.copy(alpha = 0.4f) else c.line.copy(alpha = 0.16f), ControlShape)
             .background(c.surface)
+            .border(2.dp, if (danger) c.bad else if (enabled) c.ink else c.line, ControlShape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.Center,
@@ -159,7 +161,7 @@ fun TextAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier,
 @Composable
 fun IconAction(icon: ImageVector, description: String, onClick: () -> Unit, modifier: Modifier = Modifier, tint: Color = Yo.colors.textSecondary, enabled: Boolean = true) {
     Box(
-        modifier.size(40.dp).clip(CircleShape).clickable(enabled = enabled, onClick = onClick),
+        modifier.size(40.dp).clip(PixelRound).clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, description, Modifier.size(20.dp), tint = if (enabled) tint else Yo.colors.textMuted.copy(alpha = 0.5f))
@@ -172,15 +174,15 @@ fun Chip(text: String, selected: Boolean, onClick: () -> Unit, modifier: Modifie
     Row(
         modifier
             .height(32.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(PixelControl)
             .background(if (selected) c.text else c.surface)
-            .border(1.dp, if (selected) c.text else c.line.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+            .border(2.dp, if (selected) c.text else c.ink.copy(alpha = 0.55f), PixelControl)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (dot != null) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(dot))
+            Box(Modifier.size(8.dp).clip(PixelRound).background(dot))
             Spacer(Modifier.width(6.dp))
         }
         Text(text, style = Yo.type.small, color = if (selected) c.bg else c.textSecondary, maxLines = 1)
@@ -207,7 +209,7 @@ fun Tag(text: String, modifier: Modifier = Modifier, tone: Color? = null) {
         color = color,
         maxLines = 1,
         modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
+            .clip(PixelSmall)
             .background(if (tone != null) tone.copy(alpha = 0.1f) else c.surfaceAlt)
             .padding(horizontal = 6.dp, vertical = 2.dp),
     )
@@ -217,7 +219,7 @@ fun Tag(text: String, modifier: Modifier = Modifier, tone: Color? = null) {
 @Composable
 fun LineBadge(lineId: String, modifier: Modifier = Modifier) {
     Box(
-        modifier.height(18.dp).widthIn(min = 26.dp).clip(RoundedCornerShape(5.dp)).background(LineColors.of(lineId)).padding(horizontal = 5.dp),
+        modifier.height(18.dp).widthIn(min = 26.dp).clip(PixelSmall).background(LineColors.of(lineId)).padding(horizontal = 5.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(lineId, style = Yo.type.label, color = if (lineId == "Y" || lineId == "O") Color(0xFF1C1917) else Color.White, maxLines = 1)
@@ -249,7 +251,7 @@ fun Field(
                 .heightIn(min = 44.dp)
                 .clip(ControlShape)
                 .background(c.surface)
-                .border(1.dp, c.line.copy(alpha = 0.18f), ControlShape)
+                .border(2.dp, c.ink, ControlShape)
                 .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = if (singleLine) Alignment.CenterVertically else Alignment.Top,
         ) {
@@ -318,7 +320,7 @@ fun ListRow(
 
 @Composable
 fun Hairline(modifier: Modifier = Modifier) {
-    Box(modifier.fillMaxWidth().height(1.dp).background(Yo.colors.line))
+    PixelDivider(modifier)
 }
 
 @Composable
@@ -327,7 +329,7 @@ fun Avatar(name: String, size: Dp = 36.dp) {
     val letter = name.trim().take(1).uppercase().ifEmpty { "?" }
     val hue = (name.hashCode() and 0x7fffffff) % 5
     val bg = listOf(Color(0xFFE7DED3), Color(0xFFDCE5DE), Color(0xFFE3DCE6), Color(0xFFDDE2EA), Color(0xFFEADBD5))[hue]
-    Box(Modifier.size(size).clip(CircleShape).background(if (c.dark) bg.copy(alpha = 0.25f) else bg), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(size).clip(PixelRound).background(if (c.dark) bg.copy(alpha = 0.25f) else bg), contentAlignment = Alignment.Center) {
         Text(letter, style = if (size > 48.dp) Yo.type.title else Yo.type.bodyStrong, color = c.text)
     }
 }
@@ -368,19 +370,19 @@ fun KeyValue(label: String, value: String, modifier: Modifier = Modifier) {
 @Composable
 fun Segmented(options: List<Pair<String, String>>, selected: String, onSelect: (String) -> Unit, modifier: Modifier = Modifier) {
     val c = Yo.colors
-    Row(modifier.clip(ControlShape).background(c.surfaceAlt).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(modifier.clip(ControlShape).background(c.surfaceAlt).border(2.dp, c.ink, ControlShape).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         for ((id, label) in options) {
             val on = id == selected
             Box(
                 Modifier
                     .weight(1f)
                     .height(36.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (on) c.surface else Color.Transparent)
+                    .clip(PixelControl)
+                    .background(if (on) c.accent else Color.Transparent)
                     .clickable { onSelect(id) },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label, style = Yo.type.small, color = if (on) c.text else c.textSecondary, maxLines = 1)
+                Text(label, style = Yo.type.small, color = if (on) c.accentText else c.textSecondary, maxLines = 1)
             }
         }
     }
@@ -423,8 +425,10 @@ fun DialogFrame(title: String, onDismiss: () -> Unit, content: @Composable Colum
                 .padding(24.dp)
                 .widthIn(max = 440.dp)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
+                .hardShadow(CardShape, c.shadow, 6.dp)
+                .clip(CardShape)
                 .background(c.surface)
+                .border(2.dp, c.ink, CardShape)
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {}
                 .padding(20.dp),
         ) {
@@ -484,10 +488,10 @@ fun ScreenTitle(title: String, subtitle: String? = null, modifier: Modifier = Mo
 fun StatusDot(open: Boolean?, modifier: Modifier = Modifier) {
     val c = Yo.colors
     val color = when (open) { true -> c.good; false -> c.bad; null -> c.textMuted }
-    Box(modifier.size(8.dp).clip(CircleShape).background(color))
+    Box(modifier.size(8.dp).clip(PixelRound).background(color))
 }
 
 @Composable
 fun OutlineBox(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Column(modifier.clip(CardShape).border(BorderStroke(1.dp, Yo.colors.line), CardShape).padding(12.dp), content = content)
+    Column(modifier.clip(CardShape).border(BorderStroke(2.dp, Yo.colors.ink.copy(alpha = 0.4f)), CardShape).padding(12.dp), content = content)
 }

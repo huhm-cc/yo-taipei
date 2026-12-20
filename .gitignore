@@ -27,4 +27,5 @@ backend/.dev.vars
 Thumbs.db
 
 # fonts are generated in CI by scripts/fetch-fonts.py
-composeApp/src/commonMain/composeResources/font/
+composeApp/src/commonMain/composeResources/font/noto_*
+__pycache__/

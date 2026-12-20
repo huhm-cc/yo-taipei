@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-下載思源黑體（Noto Sans TC / KR，SIL OFL 1.1）並子集化，給 Web（Kotlin/Wasm）版使用。
+下載 Noto Sans KR（SIL OFL 1.1）並子集化，只給網頁版求助卡的韓文使用（主字型是俐方體 11 號）。
 Android 版使用系統字型，不需要這些檔案，但 Compose 資源需要在建置時存在。
 
 輸出：composeApp/src/commonMain/composeResources/font/
@@ -93,10 +93,6 @@ def make_subset(src: pathlib.Path, dst: pathlib.Path, text: set):
 def main():
     base = ranges((0x20, 0x7E), (0xA0, 0x17F), (0x2000, 0x206F), (0x2100, 0x21FF), (0x2460, 0x24FF),
                   (0x25A0, 0x25FF), (0x3000, 0x303F), (0x3040, 0x30FF), (0x3100, 0x312F), (0xFF00, 0xFFEF))
-    proj = project_chars()
-    tc_text = base | big5_common() | {c for c in proj if not (0xAC00 <= ord(c) <= 0xD7AF)}
-    for key in ("tc_regular", "tc_medium"):
-        make_subset(download(key, SOURCES[key]), OUT / f"noto_sans_{key}.otf", tc_text)
     guides = (ROOT / "backend/src/guides.js").read_text(encoding="utf-8")
     ko = set("".join(re.findall(r"ko: '([^']*)'", guides))) | set("한국어")
     make_subset(download("kr_regular", SOURCES["kr_regular"]), OUT / "noto_sans_kr_regular.otf", ranges((0x20, 0x7E)) | ko)

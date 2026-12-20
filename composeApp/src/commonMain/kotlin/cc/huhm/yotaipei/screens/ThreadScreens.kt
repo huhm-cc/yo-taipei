@@ -1,5 +1,6 @@
 package cc.huhm.yotaipei.screens
 
+import cc.huhm.yotaipei.ui.PixelCard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ChatBubbleOutline
@@ -32,7 +32,7 @@ import androidx.compose.material.icons.outlined.Place
 import androidx.compose.material.icons.outlined.Repeat
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material3.Icon
+import cc.huhm.yotaipei.ui.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -123,7 +123,7 @@ fun FeedScreen(app: AppState) {
             }
         }
         Box(
-            Modifier.align(Alignment.BottomEnd).padding(16.dp).size(52.dp).clip(RoundedCornerShape(16.dp)).background(c.primaryButton).clickable { app.navigate(Route.Compose()) },
+            Modifier.align(Alignment.BottomEnd).padding(16.dp).size(52.dp).clip(PixelCard).background(c.primaryButton).clickable { app.navigate(Route.Compose()) },
             contentAlignment = Alignment.Center,
         ) { Icon(Icons.Outlined.Add, t("新串文", "New thread"), tint = c.primaryButtonText) }
     }
@@ -201,7 +201,7 @@ fun ThreadCard(
                     val img = post.imageUrl
                     if (img != null) {
                         Spacer(Modifier.height(8.dp))
-                        RemoteImage(img, app.api, Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(12.dp)))
+                        RemoteImage(img, app.api, Modifier.fillMaxWidth().height(220.dp).clip(PixelCard))
                     }
                     val place = post.place
                     if (place != null) {
@@ -223,7 +223,7 @@ fun ThreadCard(
                     if (q != null) {
                         Spacer(Modifier.height(8.dp))
                         Column(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, c.line, RoundedCornerShape(12.dp))
+                            Modifier.fillMaxWidth().clip(PixelCard).border(2.dp, c.ink.copy(alpha = 0.5f), PixelCard)
                                 .clickable { app.navigate(Route.ThreadDetail(q.id)) }.padding(12.dp),
                         ) {
                             Text("${q.author.displayName} @${q.author.username}", style = Yo.type.small, color = c.textMuted)
@@ -264,7 +264,7 @@ private fun ThreadActions(app: AppState, post: ThreadPost, onChanged: (ThreadPos
 
 @Composable
 private fun CountAction(icon: androidx.compose.ui.graphics.vector.ImageVector, count: Int?, tint: androidx.compose.ui.graphics.Color, onClick: () -> Unit) {
-    Row(Modifier.clip(RoundedCornerShape(18.dp)).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.clip(PixelCard).clickable(onClick = onClick).padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, Modifier.size(18.dp), tint = tint)
         if (count != null && count > 0) {
             Spacer(Modifier.width(4.dp))
@@ -335,7 +335,7 @@ fun ComposeScreen(app: AppState, parentId: String?, quoteId: String?, preview: S
     }
     ScrollPage(Modifier.padding(top = 8.dp)) {
         if (preview != null && presetPlace == null) {
-            Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).border(1.dp, c.line, RoundedCornerShape(12.dp)).padding(12.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(PixelCard).border(2.dp, c.ink.copy(alpha = 0.5f), PixelCard).padding(12.dp)) {
                 Text(if (parentId != null) t("回覆", "Replying to") else t("引用", "Quoting"), style = Yo.type.label, color = c.textMuted)
                 Text(preview, style = Yo.type.small, color = c.textSecondary, maxLines = 3, overflow = TextOverflow.Ellipsis)
             }
@@ -352,7 +352,7 @@ fun ComposeScreen(app: AppState, parentId: String?, quoteId: String?, preview: S
         val img = imageUrl
         if (img != null) {
             Box(Modifier.padding(horizontal = 16.dp)) {
-                RemoteImage(img, app.api, Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(12.dp)))
+                RemoteImage(img, app.api, Modifier.fillMaxWidth().height(200.dp).clip(PixelCard))
                 IconAction(Icons.Outlined.Close, t("移除", "Remove"), { imageUrl = null }, Modifier.align(Alignment.TopEnd))
             }
         }

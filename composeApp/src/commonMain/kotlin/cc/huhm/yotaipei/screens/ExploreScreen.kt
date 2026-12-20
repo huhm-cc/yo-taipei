@@ -1,5 +1,7 @@
 package cc.huhm.yotaipei.screens
 
+import cc.huhm.yotaipei.ui.SkylineBanner
+import cc.huhm.yotaipei.ui.PixelCard
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -16,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.outlined.Casino
@@ -27,7 +28,7 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Store
 import androidx.compose.material.icons.outlined.BeachAccess
 import androidx.compose.material.icons.outlined.Autorenew
-import androidx.compose.material3.Icon
+import cc.huhm.yotaipei.ui.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -191,6 +192,8 @@ private fun NowCard(app: AppState, district: String?, crowd: CrowdResponse?) {
             }
         }
         Spacer(Modifier.height(12.dp))
+        SkylineBanner()
+        Spacer(Modifier.height(16.dp))
         YoCard(Modifier.fillMaxWidth()) {
             if (w == null) {
                 Text(t("天氣資料更新中", "Weather is updating"), style = Yo.type.body, color = c.textMuted)
@@ -216,7 +219,7 @@ private fun NowCard(app: AppState, district: String?, crowd: CrowdResponse?) {
         if (rainy) {
             Spacer(Modifier.height(8.dp))
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(c.accentSoft).clickable { app.navigate(Route.Rain) }.padding(12.dp),
+                Modifier.fillMaxWidth().clip(PixelCard).background(c.accentSoft).clickable { app.navigate(Route.Rain) }.padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Outlined.BeachAccess, null, Modifier.size(20.dp), tint = c.accent)
@@ -296,10 +299,10 @@ private fun ToolsGrid(app: AppState) {
             Row(Modifier.fillMaxWidth()) {
                 row.forEach { tool ->
                     Column(
-                        Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable { app.navigate(tool.route) }.padding(vertical = 10.dp),
+                        Modifier.weight(1f).clip(PixelCard).clickable { app.navigate(tool.route) }.padding(vertical = 10.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(c.surface), contentAlignment = Alignment.Center) {
+                        Box(Modifier.size(44.dp).clip(PixelCard).background(c.surface), contentAlignment = Alignment.Center) {
                             Icon(tool.icon, null, Modifier.size(20.dp), tint = c.textSecondary)
                         }
                         Spacer(Modifier.height(6.dp))

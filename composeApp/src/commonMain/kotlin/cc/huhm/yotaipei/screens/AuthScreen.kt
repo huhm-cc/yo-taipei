@@ -1,5 +1,6 @@
 package cc.huhm.yotaipei.screens
 
+import cc.huhm.yotaipei.ui.SkylineBanner
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,6 +81,7 @@ fun AuthScreen(app: AppState) {
                 TextAction(if (app.lang == Lang.ZH) "English" else "中文", { app.session.updateLang(if (app.lang == Lang.ZH) Lang.EN else Lang.ZH) }, color = c.textSecondary)
             }
             Text(t("找店、看捷運、雨天改道、和在地人聊台北", "Find places, check the MRT, dodge the rain and talk Taipei with locals"), style = Yo.type.body, color = c.textSecondary)
+            SkylineBanner(height = 88.dp)
             Spacer(Modifier.height(4.dp))
             Segmented(
                 listOf("register" to t("註冊", "Sign up"), "login" to t("登入", "Sign in")),
