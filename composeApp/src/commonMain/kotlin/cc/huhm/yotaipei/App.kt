@@ -64,22 +64,23 @@ fun App() {
     val locate = rememberLocationRequester { app.onLocation(it) }
     app.locate = locate
     val sharedTrip = remember { startupParam("trip") }
-    val startPath = remember { Routes.normalize(currentPath()) }
+    val startRaw = remember { currentPath() }
+    val startPath = remember { Routes.normalize(startRaw) }
     // 未登入時：公開頁面（關於、更新紀錄、客服、條款）或登入／註冊
     var publicPath by remember { mutableStateOf(startPath.takeIf { it in Routes.PUBLIC && it != "/signin" && it != "/signup" }) }
     var authMode by remember { mutableStateOf(if (startPath == "/signin") "login" else "register") }
 
     LaunchedEffect(Unit) {
         if (session.loggedIn) {
-            app.openPath(startPath)
-        } else if (startPath != "/" && startPath !in Routes.PUBLIC && Routes.parse(startPath) != null) {
-            app.pendingPath = startPath
+            app.openPath(startRaw)
+        } else if (startPath != "/" && startPath !in Routes.PUBLIC && Routes.parse(startRaw) != null) {
+            app.pendingPath = startRaw
             authMode = "login"
         }
         onPathChanged { p ->
             val path = Routes.normalize(p)
             if (session.loggedIn) {
-                app.openPath(path)
+                app.openPath(p)
             } else {
                 publicPath = path.takeIf { it in Routes.PUBLIC && it != "/signin" && it != "/signup" }
                 if (path == "/signin") authMode = "login"
@@ -90,10 +91,10 @@ fun App() {
 
     // 網址列跟著畫面走
     val top = app.stack.lastOrNull()
-    LaunchedEffect(session.loggedIn, app.tab, top, publicPath, authMode) {
+    LaunchedEffect(session.loggedIn, app.tab, top, publicPath, authMode, app.explore) {
         val path = when {
             sharedTrip != null && !session.loggedIn -> return@LaunchedEffect
-            session.loggedIn -> Routes.pathOf(app.tab, top)
+            session.loggedIn -> Routes.pathOf(app.tab, top, app.explore)
             publicPath != null -> publicPath!!
             else -> if (authMode == "login") "/signin" else "/signup"
         }
@@ -177,7 +178,7 @@ private fun RouteBar(app: AppState) {
     val route = app.stack.lastOrNull() ?: return
     Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconAction(Icons.AutoMirrored.Outlined.ArrowBack, t("返回", "Back"), { app.back() }, tint = Yo.colors.text)
-        Text(routeTitle(route), style = Yo.type.heading, color = Yo.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(routeTitle(app, route), style = Yo.type.heading, color = Yo.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
     }
 }
 
@@ -280,9 +281,9 @@ private fun ContentHost(app: AppState) {
 }
 
 @Composable
-private fun routeTitle(route: Route): String = when (route) {
+private fun routeTitle(app: AppState, route: Route): String = when (route) {
     is Route.PlaceDetail -> t("地點", "Place")
-    is Route.PlaceList -> t(route.titleZh, route.titleEn)
+    is Route.PlaceList -> if (route.titleZh.isNotBlank()) t(route.titleZh, route.titleEn) else placeListTitle(app, route.params)
     Route.Themes -> t("懶人包", "Collections")
     Route.Wheel -> t("轉盤", "Spin")
     Route.Gacha -> t("抽一張", "Draw a card")
@@ -315,4 +316,14 @@ private fun routeTitle(route: Route): String = when (route) {
     Route.Support -> t("客服中心", "Support")
     Route.Notifications -> t("通知", "Notifications")
     is Route.Admin -> t("管理後台", "Admin")
+}
+
+@Composable
+private fun placeListTitle(app: AppState, params: Map<String, String>): String {
+    val meta = app.meta
+    params["theme"]?.let { id -> meta?.themes?.firstOrNull { it.id == id }?.let { return t(it.titleZh, it.titleEn) } }
+    params["district"]?.let { return districtName(it, lang()) }
+    if (params["tags"]?.contains("accessible") == true) return t("輪椅友善", "Wheelchair friendly")
+    if (params["tags"]?.contains("kids") == true) return t("親子友善", "Kid friendly")
+    return t("店家景點", "Places")
 }

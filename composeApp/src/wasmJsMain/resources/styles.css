@@ -41,3 +41,15 @@ html, body {
 .boot-bar span:nth-child(5) { animation-delay: .8s; background: #C85A32; }
 .boot-bar span:nth-child(6) { animation-delay: 1s; background: #E8A817; }
 @keyframes blink { 50% { opacity: .15; } }
+/* 給搜尋引擎與螢幕閱讀器的文字內容（畫面由 App 繪製） */
+.seo {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}

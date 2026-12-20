@@ -1,6 +1,6 @@
 # 遊台北 YoTaipei
 
-台北在地旅遊與生活 App。一份 Kotlin 程式碼同時輸出網頁版（Kotlin/Wasm，https://yotaipei.pages.dev）與 Android APK；後端是 Cloudflare Pages Functions + Cron Worker，資料存在 Turso。
+台北在地旅遊與生活 App。一份 Kotlin 程式碼同時輸出網頁版（Kotlin/Wasm，https://yotp.huhm.cc）與 Android APK；後端是 Cloudflare Pages Functions + Cron Worker，資料存在 Turso。
 
 ## 功能
 

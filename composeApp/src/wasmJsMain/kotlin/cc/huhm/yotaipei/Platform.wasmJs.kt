@@ -182,14 +182,14 @@ actual fun appFontFamily(): FontFamily = FontFamily(Font(Res.font.cubic_11, Font
 actual fun koreanFontFamily(): FontFamily = FontFamily(Font(Res.font.noto_sans_kr_regular, FontWeight.Normal))
 
 // ---------------- 網址路由 ----------------
-private fun jsPathname(): String = js("window.location.pathname")
+private fun jsPathname(): String = js("window.location.pathname + window.location.search")
 
 private fun jsSetPath(path: String, replace: Boolean) {
-    js("(function (p, r) { try { if (window.location.pathname === p) return; var q = window.location.search; if (r) history.replaceState(null, '', p + q); else history.pushState(null, '', p); } catch (e) { } })(path, replace)")
+    js("(function (p, r) { try { if (window.location.pathname + window.location.search === p) return; var keep = new URLSearchParams(window.location.search).get('trip'); if (keep && p.indexOf('?') < 0) return; if (r) history.replaceState(null, '', p); else history.pushState(null, '', p); } catch (e) { } })(path, replace)")
 }
 
 private fun jsOnPopState(cb: (String) -> Unit) {
-    js("window.addEventListener('popstate', function () { cb(window.location.pathname); })")
+    js("window.addEventListener('popstate', function () { cb(window.location.pathname + window.location.search); })")
 }
 
 actual fun currentPath(): String? = jsPathname()

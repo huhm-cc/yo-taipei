@@ -95,7 +95,7 @@ export async function sendPush(db, env, sub, message) {
         Urgency: 'normal',
         'Content-Encoding': 'aes128gcm',
         'Content-Type': 'application/octet-stream',
-        Authorization: await vapidHeader(sub.endpoint, vapid, env.PUSH_SUBJECT || 'mailto:hello@yotaipei.pages.dev'),
+        Authorization: await vapidHeader(sub.endpoint, vapid, env.PUSH_SUBJECT || 'https://yotp.huhm.cc/support'),
       },
       body,
     });

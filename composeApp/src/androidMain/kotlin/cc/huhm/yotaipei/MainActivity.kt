@@ -20,11 +20,11 @@ class MainActivity : ComponentActivity() {
         pathFrom(intent)?.let { AndroidApp.deliverPath(it) }
     }
 
-    /** 通知帶的 path，或 https://yotaipei.pages.dev/... 連結的路徑 */
+    /** 通知帶的 path，或 https://yotp.huhm.cc/... 連結的路徑 */
     private fun pathFrom(intent: Intent?): String? {
         if (intent == null) return null
         intent.getStringExtra("path")?.let { return it }
         val data = intent.data ?: return null
-        return data.path?.takeIf { it.isNotBlank() }
+        return data.path?.takeIf { it.isNotBlank() }?.let { p -> data.encodedQuery?.let { "$p?$it" } ?: p }
     }
 }

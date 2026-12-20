@@ -1,7 +1,18 @@
 package cc.huhm.yotaipei
 
-/** 網址 ↔ 畫面。Web 會同步網址列，Android 用在通知與 yotaipei.pages.dev 連結 */
-data class RouteTarget(val tab: Tab, val route: Route? = null)
+/** 探索頁的篩選（放在網址 /places?area=ximen&line=BL&f=open&q=…） */
+data class ExploreFilters(val q: String = "", val filters: List<String> = emptyList(), val area: String? = null, val line: String? = null) {
+    val isEmpty: Boolean get() = q.isBlank() && filters.isEmpty() && area == null && line == null
+    fun toQuery(): String = buildList {
+        area?.let { add("area" to it) }
+        line?.let { add("line" to it) }
+        if (filters.isNotEmpty()) add("f" to filters.joinToString(","))
+        if (q.isNotBlank()) add("q" to q.trim())
+    }.let { Routes.query(it) }
+}
+
+/** 網址 ↔ 畫面。Web 會同步網址列，Android 用在通知與 yotp.huhm.cc 連結 */
+data class RouteTarget(val tab: Tab, val route: Route? = null, val explore: ExploreFilters? = null)
 
 object Routes {
     /** 不用登入也能看的頁面 */
@@ -15,8 +26,22 @@ object Routes {
         return if (p.isEmpty()) "/" else p
     }
 
+    /** 這些參數代表「清單頁」，其他（area / line / f / q）是探索頁篩選 */
+    private val LIST_KEYS = setOf("theme", "tags", "district", "grp", "category", "budgetMax", "openNow", "market")
+
+    fun queryOf(raw: String?): Map<String, String> {
+        val q = raw?.substringAfter('?', "")?.substringBefore('#').orEmpty()
+        if (q.isEmpty()) return emptyMap()
+        return q.split('&').filter { it.isNotEmpty() }.associate {
+            decode(it.substringBefore('=').replace('+', ' ')) to decode(it.substringAfter('=', "").replace('+', ' '))
+        }.filterValues { it.isNotEmpty() }
+    }
+
+    fun query(pairs: List<Pair<String, String>>): String = pairs.joinToString("&") { (k, v) -> "${encode(k)}=${encode(v)}" }
+
     fun parse(raw: String?): RouteTarget? {
         val path = normalize(raw)
+        val qs = queryOf(raw)
         val seg = path.trim('/').split('/').filter { it.isNotEmpty() }.map { decode(it) }
         if (seg.isEmpty()) return RouteTarget(Tab.Explore)
         val a = seg[0]
@@ -30,7 +55,16 @@ object Routes {
             "essentials" -> RouteTarget(Tab.Essentials)
             "me" -> RouteTarget(Tab.Me)
             "t" -> b?.let { RouteTarget(Tab.Threads, Route.ThreadDetail(it)) }
-            "compose" -> RouteTarget(Tab.Threads, Route.Compose())
+            "compose" -> RouteTarget(Tab.Threads, Route.Compose(parentId = qs["reply"], quoteId = qs["quote"]))
+            "places" -> if (qs.keys.any { it in LIST_KEYS }) {
+                RouteTarget(Tab.Explore, Route.PlaceList("", "", qs.filterKeys { it in LIST_KEYS || it == "q" }))
+            } else {
+                RouteTarget(Tab.Explore, null, ExploreFilters(
+                    q = qs["q"].orEmpty(),
+                    filters = qs["f"]?.split(',')?.filter { it.isNotBlank() }.orEmpty(),
+                    area = qs["area"], line = qs["line"],
+                ))
+            }
             "place" -> b?.let { RouteTarget(Tab.Explore, Route.PlaceDetail(it)) }
             "themes" -> RouteTarget(Tab.Explore, Route.Themes)
             "wheel" -> RouteTarget(Tab.Explore, Route.Wheel)
@@ -67,16 +101,16 @@ object Routes {
         }
     }
 
-    fun pathOf(tab: Tab, route: Route?): String = when (route) {
+    fun pathOf(tab: Tab, route: Route?, explore: ExploreFilters = ExploreFilters()): String = when (route) {
         null -> when (tab) {
-            Tab.Explore -> "/"
+            Tab.Explore -> if (explore.isEmpty) "/" else "/places?" + explore.toQuery()
             Tab.Threads -> "/threads"
             Tab.Transit -> "/transit"
             Tab.Essentials -> "/essentials"
             Tab.Me -> "/me"
         }
         is Route.PlaceDetail -> "/place/${encode(route.id)}"
-        is Route.PlaceList -> pathOf(tab, null)
+        is Route.PlaceList -> "/places?" + query(route.params.entries.sortedBy { it.key }.map { it.key to it.value })
         Route.Themes -> "/themes"
         Route.Wheel -> "/wheel"
         Route.Gacha -> "/gacha"
@@ -87,7 +121,11 @@ object Routes {
         Route.Rain -> "/rain"
         Route.Planner -> "/planner"
         is Route.ThreadDetail -> "/t/${encode(route.id)}"
-        is Route.Compose -> "/compose"
+        is Route.Compose -> when {
+            route.parentId != null -> "/compose?reply=${encode(route.parentId)}"
+            route.quoteId != null -> "/compose?quote=${encode(route.quoteId)}"
+            else -> "/compose"
+        }
         is Route.Profile -> "/@${encode(route.username)}"
         is Route.Facility -> "/${route.type}"
         Route.Sos -> "/sos"
@@ -111,14 +149,14 @@ object Routes {
         is Route.Admin -> if (route.section == "overview") "/admin" else "/admin/${route.section}"
     }
 
-    private fun encode(s: String): String = buildString {
+    fun encode(s: String): String = buildString {
         for (ch in s) {
             if (ch.isLetterOrDigit() || ch in "-_.~") append(ch)
             else ch.toString().encodeToByteArray().forEach { b -> append('%'); append(((b.toInt() and 0xFF) or 0x100).toString(16).substring(1).uppercase()) }
         }
     }
 
-    private fun decode(s: String): String {
+    fun decode(s: String): String {
         if ('%' !in s) return s
         val bytes = ArrayList<Byte>()
         var i = 0

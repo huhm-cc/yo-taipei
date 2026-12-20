@@ -88,13 +88,20 @@ private val FILTERS = listOf(
 @Composable
 fun ExploreScreen(app: AppState) {
     val l = lang()
-    var query by remember { mutableStateOf("") }
-    val selected = remember { mutableStateListOf<String>() }
-    var area by remember { mutableStateOf<String?>(null) }
-    var line by remember { mutableStateOf<String?>(null) }
+    val v = app.exploreVersion
+    val start = app.explore
+    var query by remember(v) { mutableStateOf(start.q) }
+    val selected = remember(v) { mutableStateListOf<String>().also { it.addAll(start.filters.filter { id -> FILTERS.any { f -> f.id == id } }) } }
+    var area by remember(v) { mutableStateOf(start.area) }
+    var line by remember(v) { mutableStateOf(start.line) }
     var nearby by remember { mutableStateOf(app.currentLocation() != null) }
-    var debounced by remember { mutableStateOf("") }
+    var debounced by remember(v) { mutableStateOf(start.q) }
     LaunchedEffect(query) { delay(350); debounced = query.trim() }
+    // 篩選寫回 AppState，網址列會變成 /places?area=…&line=…
+    val selectedKey = selected.joinToString(",")
+    LaunchedEffect(debounced, selectedKey, area, line) {
+        app.explore = cc.huhm.yotaipei.ExploreFilters(debounced, selected.toList(), area, line)
+    }
 
     val loc = app.currentLocation()
     val params = buildMap {

@@ -66,6 +66,9 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
     var dialog by mutableStateOf<(@Composable () -> Unit)?>(null)
     var locating by mutableStateOf(false)
     var unread by mutableStateOf(0)
+    /** 探索頁篩選（與網址同步）；version 變了代表是從網址帶進來的 */
+    var explore by mutableStateOf(ExploreFilters())
+    var exploreVersion by mutableStateOf(0)
     /** 登入後要開的網址（例如未登入時打開 /toilet） */
     var pendingPath: String? = null
 
@@ -99,6 +102,8 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
         tab = target.tab
         stack.clear()
         target.route?.let { stack.add(it) }
+        val ex = target.explore ?: if (target.tab == Tab.Explore && target.route == null) ExploreFilters() else null
+        if (ex != null && ex != explore) { explore = ex; exploreVersion++ }
         return true
     }
 

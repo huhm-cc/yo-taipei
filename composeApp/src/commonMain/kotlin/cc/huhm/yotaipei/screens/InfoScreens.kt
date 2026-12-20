@@ -82,6 +82,21 @@ data class ChangeEntry(val version: String, val date: String, val titleZh: Strin
 
 val CHANGELOG = listOf(
     ChangeEntry(
+        "2.3", "2026-12-20", "正式網域與搜尋", "New domain and search",
+        listOf(
+            "正式網址改為 yotp.huhm.cc，舊網址會自動轉過來",
+            "每個店家、夜市、城市誌與設施頁都有自己的標題與說明，Google 搜尋得到",
+            "探索頁的篩選也有網址，例如 /places?area=ximen&line=BL，可以直接分享",
+            "回覆與引用的網址會帶上原串文",
+        ),
+        listOf(
+            "The site now lives at yotp.huhm.cc; the old address redirects",
+            "Every place, night market, article and facility page has its own title and description for Google",
+            "Explore filters have links too, like /places?area=ximen&line=BL",
+            "Reply and quote links include the original thread",
+        ),
+    ),
+    ChangeEntry(
         "2.2", "2026-12-20", "官方帳號、通知與獨立網址", "Official account, notifications and links",
         listOf(
             "官方帳號 @yo.taipei 上線，官方與認證帳號會顯示藍勾勾",
@@ -201,7 +216,7 @@ fun AboutScreen(app: AppState) {
                 )
             }
         } else {
-            SecondaryButton(t("開啟網頁版", "Open the web version"), { openExternalUrl("https://yotaipei.pages.dev") }, Modifier.fillMaxWidth())
+            SecondaryButton(t("開啟網頁版", "Open the web version"), { openExternalUrl("https://yotp.huhm.cc") }, Modifier.fillMaxWidth())
         }
         Column {
             ListRow(t("更新紀錄", "Changelog"), subtitle = "v${CHANGELOG.first().version}", onClick = { app.openOrPublic("/changelog") })

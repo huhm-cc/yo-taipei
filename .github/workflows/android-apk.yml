@@ -89,6 +89,6 @@ jobs:
             遊台北 YoTaipei Android 安裝檔（自動建置）
 
             - Commit：${{ github.sha }}
-            - API：${{ vars.YOTAIPEI_API_BASE || 'https://yotaipei.pages.dev' }}（可在 App「設定 → API 伺服器」修改）
+            - API：${{ vars.YOTAIPEI_API_BASE || 'https://yotaipei.pages.dev' }}
 
             下載下方的 `.apk`，在手機上允許「安裝未知來源應用程式」即可安裝。

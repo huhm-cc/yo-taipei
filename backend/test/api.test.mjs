@@ -661,3 +661,26 @@ test('official account @yo.taipei, notifications, push, reports, admin tools, su
   assert.ok(ov.data.accounts >= 3);
   delete env.__fetch;
 });
+
+import { seoFor, injectSeo, sitemap, robots } from '../src/seo.js';
+
+test('seo: per-url titles, place structured data, sitemap, robots', async () => {
+  const db = createDb(env);
+  const place = await db.first("SELECT id, name FROM places WHERE source = 'curated' LIMIT 1");
+  const s = await seoFor(`/place/${place.id}`, '', db);
+  assert.match(s.title, new RegExp(place.name));
+  assert.equal(s.jsonLd.name, place.name);
+  const html = injectSeo('<html><head><title>x</title><meta name="description" content="old"></head><body><div id="boot"></div></body></html>', s, new URL(`https://yotp.huhm.cc/place/${place.id}`));
+  assert.match(html, /<link rel="canonical" href="https:\/\/yotp\.huhm\.cc\/place\//);
+  assert.match(html, /application\/ld\+json/);
+  assert.equal((html.match(/<title>/g) || []).length, 1);
+  assert.match(html, /<main id="seo"/);
+  assert.equal((await seoFor('/place/nope', '', db)).status, 404);
+  assert.match((await seoFor('/toilet', '', db)).title, /公廁/);
+  assert.match((await seoFor('/places', '?theme=cafes', db)).title, /咖啡/);
+  assert.match((await seoFor('/night-markets/shilin', '', db)).title, /士林夜市/);
+  const map = await sitemap(db);
+  assert.match(map, /<loc>https:\/\/yotp\.huhm\.cc\/toilet<\/loc>/);
+  assert.ok((map.match(/<url>/g) || []).length > 500);
+  assert.match(robots(), /Sitemap: https:\/\/yotp\.huhm\.cc\/sitemap\.xml/);
+});
