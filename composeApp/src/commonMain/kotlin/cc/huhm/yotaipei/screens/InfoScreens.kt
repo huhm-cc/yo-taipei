@@ -82,8 +82,12 @@ data class ChangeEntry(val version: String, val date: String, val titleZh: Strin
 
 val CHANGELOG = listOf(
     ChangeEntry(
-        "1.2.0", "2026-12-20", "電台、地圖與帳號切換", "Radio, map and account switching",
+        "1.2.1", "2026-12-20", "電台、地圖與帳號切換", "Radio, map and account switching",
         listOf(
+            "地圖與清單上的店家都會顯示地址",
+            "已經歇業的店不會再出現，也可以回報「這家店不在了」",
+            "電台字幕跟著實際播出的聲音走，不再延遲",
+            "官方帳號 @yo.taipei、@founder 顯示藍勾勾",
             "新增 UPop Radio：18 個新聞、科技、路況與電台直播頻道，播放時有即時字幕與原始來源",
             "地圖可以直接拖曳、雙指或滾輪縮放，範圍內所有店家都會標出來",
             "地圖上的「我的位置」會跟著你即時移動；位置只存在這支手機",
@@ -91,6 +95,10 @@ val CHANGELOG = listOf(
             "可以同時登入多個帳號，在設定裡一鍵切換",
         ),
         listOf(
+            "Addresses for every shop on the map and in lists",
+            "Closed shops are hidden; report a place that's gone",
+            "Radio captions now follow the audio you hear",
+            "Official accounts show a blue check",
             "New UPop Radio with live captions and sources",
             "Pan and pinch/scroll to zoom the map; every shop in view is shown",
             "Your location dot moves in real time and stays on your device",
