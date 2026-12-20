@@ -148,7 +148,7 @@ private fun MetroPane(app: AppState) {
                 else -> Column {
                     b.board.sortedBy { it.etaMin ?: 99 }.forEach { e ->
                         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.width(4.dp).height(36.dp).clip(androidx.compose.foundation.shape.PixelSmall).background(LineColors.of(e.lineId)))
+                            Box(Modifier.width(4.dp).height(36.dp).clip(cc.huhm.yotaipei.ui.PixelSmall).background(LineColors.of(e.lineId)))
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(t("往 ", "To ") + l.pick(e.destinationZh, e.destinationEn), style = Yo.type.bodyStrong, color = c.text)
