@@ -15,7 +15,7 @@ async function openfun(env, path, ttlMs) {
   const statuses = [];
   for (const base of BASES) {
     try {
-      res = await (env.__fetch || fetch)(base + path, { headers: { Authorization: `Bearer ${env.OPENFUN_TOKEN}`, Accept: 'application/json', 'User-Agent': 'yotaipei (yotp.huhm.cc)' } });
+      res = await (env.__fetch || fetch)(base + path, { headers: { Authorization: `Bearer ${String(env.OPENFUN_TOKEN).trim()}`, Accept: 'application/json', 'User-Agent': 'yotaipei (yotp.huhm.cc)' } });
       statuses.push(res.status);
       if (res.ok) break;
     } catch (e) {
