@@ -25,7 +25,7 @@ async function cached(key, ttlMs, fn) {
 }
 
 let tdxToken = null;
-async function getTdxToken(env, fetchImpl) {
+export async function getTdxToken(env, fetchImpl) {
   if (!env.TDX_CLIENT_ID || !env.TDX_CLIENT_SECRET) return null;
   if (tdxToken && tdxToken.exp > Date.now() + 60_000) return tdxToken.value;
   const body = new URLSearchParams({ grant_type: 'client_credentials', client_id: env.TDX_CLIENT_ID, client_secret: env.TDX_CLIENT_SECRET });

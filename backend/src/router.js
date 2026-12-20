@@ -7,6 +7,7 @@ import * as threads from './threads.js';
 import * as planner from './planner.js';
 import * as ads from './ads.js';
 import * as guide from './guide-routes.js';
+import * as routing from './routing.js';
 import * as push from './push.js';
 import * as admin from './admin.js';
 import * as security from './security.js';
@@ -115,6 +116,7 @@ const routes = [
   ['POST', '/api/departure', guide.planDeparture],
   ['GET', '/api/crowd', guide.crowd],
 
+  ['GET', '/api/route/probe', routing.probe],
   ['GET', '/api/transit/metro', async ({ env }) => getMetro(env)],
   ['GET', '/api/transit/lines', async ({ env }) => getLines(env)],
   ['GET', '/api/transit/station', async ({ env, url }) => getStationBoard(env, url.searchParams.get('name'))],
