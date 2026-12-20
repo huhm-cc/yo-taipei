@@ -14,7 +14,7 @@ on:
         default: '+2Hz'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   tts:
@@ -39,8 +39,14 @@ jobs:
           VOICE: ${{ inputs.voice }}
           RATE: ${{ inputs.rate }}
           PITCH: ${{ inputs.pitch }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: promo-voice
-          path: out/
-          retention-days: 7
+      - name: Save to promo-assets branch
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          mv out /tmp/voice
+          git checkout --orphan promo-assets
+          git rm -rfq .
+          mkdir -p voice && cp /tmp/voice/*.mp3 voice/
+          git add voice
+          git commit -qm "promo voice $(date -u +%FT%TZ)"
+          git push -f origin promo-assets
