@@ -1,0 +1,46 @@
+name: Promo voice (TTS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      voice:
+        description: 'edge-tts voice'
+        default: 'zh-TW-HsiaoYuNeural'
+      rate:
+        description: 'speaking rate'
+        default: '+8%'
+      pitch:
+        description: 'pitch'
+        default: '+2Hz'
+
+permissions:
+  contents: read
+
+jobs:
+  tts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate voice lines
+        run: |
+          pip install --quiet edge-tts
+          mkdir -p out
+          python3 - <<'PY'
+          import json, subprocess, os
+          lines = json.load(open('promo/lines.json'))
+          for l in lines:
+              subprocess.run(['edge-tts', '--voice', os.environ['VOICE'], '--rate', os.environ['RATE'], '--pitch', os.environ['PITCH'],
+                              '--text', l['zh'], '--write-media', f"out/line{l['id']}.mp3"], check=True)
+          PY
+        env:
+          VOICE: ${{ inputs.voice }}
+          RATE: ${{ inputs.rate }}
+          PITCH: ${{ inputs.pitch }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: promo-voice
+          path: out/
+          retention-days: 7
