@@ -15,8 +15,10 @@ const LEISURE = 'fitness_centre|sports_centre|park|amusement_arcade|escape_game|
 
 /** 產生 Overpass 查詢；scope 是 `(around:R,lat,lng)` 或 `(area.a)` */
 export function overpassQuery(scope, { prefix = '', timeout = 25 } = {}) {
-  const sel = (k, v) => `nwr${scope}["name"]["${k}"${v ? `~"^(${v})$"` : ''}];`;
-  return `[out:json][timeout:${timeout}];${prefix}(${sel('shop')}${sel('amenity', AMENITY)}${sel('tourism', TOURISM)}${sel('leisure', LEISURE)}${sel('craft')}${sel('office', 'travel_agent|estate_agent|insurance|telecommunication')}${sel('healthcare')});out center tags;`;
+  // 先抓範圍內有名字的物件放進 .p，再從裡面篩，比每個條件各掃一次快很多
+  const pre = `nwr${scope}["name"]->.p;`;
+  const sel = (k, v) => `nwr.p["${k}"${v ? `~"^(${v})$"` : ''}];`;
+  return `[out:json][timeout:${timeout}];${prefix}${pre}(${sel('shop')}${sel('amenity', AMENITY)}${sel('tourism', TOURISM)}${sel('leisure', LEISURE)}${sel('craft')}${sel('office', 'travel_agent|estate_agent|insurance|telecommunication')}${sel('healthcare')});out center tags;`;
 }
 
 export async function overpass(query, fetchImpl = fetch, timeoutMs = 25_000) {

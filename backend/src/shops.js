@@ -22,7 +22,7 @@ async function fetchCell(db, cell) {
   const lat = a * CELL;
   const lng = b * CELL;
   const t = now();
-  const els = await overpass(overpassQuery(`(around:850,${lat.toFixed(5)},${lng.toFixed(5)})`, { timeout: 20 }), fetch, 22_000);
+  const els = await overpass(overpassQuery(`(around:850,${lat.toFixed(5)},${lng.toFixed(5)})`, { timeout: 12 }), fetch, 14_000);
   const rows = els.map((e) => elementToShop(e, t)).filter(Boolean);
   await saveShops(db, rows);
   await db.execute('INSERT INTO shop_cells (cell, fetched_at, count) VALUES (?, ?, ?) ON CONFLICT(cell) DO UPDATE SET fetched_at = excluded.fetched_at, count = excluded.count', [cell, t, rows.length]);
