@@ -40,7 +40,8 @@ CREATE TABLE IF NOT EXISTS accounts (
   location      TEXT,
   website       TEXT,
   created_at    INTEGER NOT NULL,
-  last_seen     INTEGER NOT NULL
+  last_seen     INTEGER NOT NULL,
+  official      INTEGER NOT NULL DEFAULT 0       -- 1 = 官方帳號（藍勾勾），0 = 一般用戶
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -353,3 +354,6 @@ CREATE TABLE IF NOT EXISTS shop_cells (
   fetched_at  INTEGER NOT NULL,
   count       INTEGER NOT NULL DEFAULT 0
 );
+
+-- 官方帳號（每次部署都確保這兩個是 1）
+UPDATE accounts SET official = 1, verified = 1 WHERE username IN ('yo.taipei', 'founder') AND official = 0;

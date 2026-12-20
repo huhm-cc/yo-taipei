@@ -26,7 +26,7 @@ export async function overview({ db, env, request }) {
 }
 
 const ADMIN_THREAD_SELECT = `SELECT t.id, t.content, t.image_url, t.hidden, t.parent_id, t.like_count, t.reply_count, t.created_at,
-  a.id AS account_id, a.username, a.display_name, a.verified, a.banned_at,
+  a.id AS account_id, a.username, a.display_name, a.verified, a.official, a.banned_at,
   (SELECT COUNT(*) FROM thread_reports r WHERE r.thread_id = t.id AND r.status = 'open') AS open_reports,
   (SELECT GROUP_CONCAT(DISTINCT r.reason) FROM thread_reports r WHERE r.thread_id = t.id AND r.status = 'open') AS reasons
   FROM threads t JOIN accounts a ON a.id = t.account_id`;
@@ -40,7 +40,7 @@ const mapAdminThread = (r) => ({
   likeCount: r.like_count,
   replyCount: r.reply_count,
   createdAt: r.created_at,
-  author: { id: r.account_id, username: r.username, displayName: r.display_name, verified: !!r.verified || isOfficial(r.username), banned: !!r.banned_at },
+  author: { id: r.account_id, username: r.username, displayName: r.display_name, verified: !!r.verified || !!r.official || isOfficial(r.username), banned: !!r.banned_at },
   openReports: r.open_reports || 0,
   reasons: r.reasons ? String(r.reasons).split(',') : [],
 });
@@ -95,7 +95,7 @@ export async function listUsers({ db, env, request, url }) {
   if (filter === 'verified') where.push('verified = 1');
   if (filter === 'admin') where.push('is_admin = 1');
   const rows = await db.all(
-    `SELECT id, email, username, display_name, verified, is_admin, banned_at, created_at, last_seen,
+    `SELECT id, email, username, display_name, verified, official, is_admin, banned_at, created_at, last_seen,
        (SELECT COUNT(*) FROM threads WHERE account_id = accounts.id AND repost_of IS NULL) AS posts
      FROM accounts ${where.length ? 'WHERE ' + where.join(' AND ') : ''} ORDER BY created_at DESC LIMIT 50`,
     args,
@@ -103,7 +103,7 @@ export async function listUsers({ db, env, request, url }) {
   return {
     items: rows.map((r) => ({
       id: r.id, email: r.email, username: r.username, displayName: r.display_name,
-      verified: !!r.verified || isOfficial(r.username), isAdmin: !!r.is_admin || isOfficial(r.username),
+      verified: !!r.verified || !!r.official || isOfficial(r.username), isAdmin: !!r.is_admin || isOfficial(r.username),
       banned: !!r.banned_at, official: isOfficial(r.username), posts: r.posts, createdAt: r.created_at, lastSeen: r.last_seen,
     })),
   };

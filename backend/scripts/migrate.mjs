@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createDb, splitSql } from '../src/turso.js';
 
-const SCHEMA_VERSION = '7';
+const SCHEMA_VERSION = '8';
 const env = { TURSO_DATABASE_URL: process.env.TURSO_DATABASE_URL, TURSO_AUTH_TOKEN: process.env.TURSO_AUTH_TOKEN };
 if (!env.TURSO_DATABASE_URL) {
   console.error('請先設定環境變數 TURSO_DATABASE_URL（與 TURSO_AUTH_TOKEN）');
@@ -33,6 +33,7 @@ if (Number(version) === 2 || Number(version) === 3) await runSql('migrations/004
 if (Number(version) >= 2 && Number(version) <= 4) await runSql('migrations/005_profile.sql', read('../../database/migrations/005_profile.sql'));
 if (Number(version) >= 2 && Number(version) <= 6) await runSql('migrations/006_closed.sql', read('../../database/migrations/006_closed.sql'));
 if (Number(version) === 6) await runSql('shops.closed', 'ALTER TABLE shops ADD COLUMN closed INTEGER NOT NULL DEFAULT 0;');
+if (Number(version) >= 2 && Number(version) <= 7) await runSql('migrations/007_official.sql', read('../../database/migrations/007_official.sql'));
 await runSql('schema.sql', read('../../database/schema.sql'));
 await db.execute("INSERT INTO schema_meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [SCHEMA_VERSION]);
 
