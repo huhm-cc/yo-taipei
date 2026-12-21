@@ -82,6 +82,25 @@ data class ChangeEntry(val version: String, val date: String, val titleZh: Strin
 
 val CHANGELOG = listOf(
     ChangeEntry(
+        "1.2.2", "2026-12-21", "更可靠的資料與行程", "More reliable data and plans",
+        listOf(
+            "AI 行程會對照營業時間，店休自動換成附近有開的地點",
+            "行程每站之間顯示步行或搭車時間，每天步行有上限",
+            "行程新增「長輩」與「輪椅／無障礙」選項",
+            "捷運、公車、YouBike、天氣都標示資料來源與更新時間，資料過時或取不到會提醒",
+            "地圖拖曳更順暢",
+            "管理後台新增資料品質與管理紀錄",
+        ),
+        listOf(
+            "Itineraries respect opening hours and swap in open places nearby",
+            "Travel time between stops and daily walking limits",
+            "New seniors and step-free options",
+            "Source and last-updated time on transit and weather, with stale-data warnings",
+            "Smoother map dragging",
+            "Admin: data quality and audit log",
+        ),
+    ),
+    ChangeEntry(
         "1.2.1", "2026-12-20", "電台、地圖與帳號切換", "Radio, map and account switching",
         listOf(
             "地圖與清單上的店家都會顯示地址",
