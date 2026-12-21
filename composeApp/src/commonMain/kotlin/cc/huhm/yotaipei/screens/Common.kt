@@ -201,3 +201,33 @@ fun BodyText(text: String, modifier: Modifier = Modifier) {
 }
 
 fun Lang.flag(zh: String, en: String) = if (this == Lang.ZH) zh else en
+
+
+/**
+ * 資料來源與更新時間，例如「交通部 TDX · 12 秒前更新」。
+ * live = false：即時資料取不到；failed = true：最近一次更新失敗，畫面上是舊資料。
+ */
+@androidx.compose.runtime.Composable
+fun DataStamp(source: String, updatedAt: Long, modifier: Modifier = Modifier, live: Boolean = true, failed: Boolean = false, staleAfterMs: Long = 10 * 60_000L) {
+    val c = cc.huhm.yotaipei.ui.Yo.colors
+    var now by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(cc.huhm.yotaipei.nowMillis()) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(10_000); now = cc.huhm.yotaipei.nowMillis() } }
+    val age = if (updatedAt > 0) ((now - updatedAt) / 1000).coerceAtLeast(0) else -1
+    val ago = when {
+        age < 0 -> ""
+        age < 60 -> t("$age 秒前更新", "updated ${age}s ago")
+        age < 3600 -> t("${age / 60} 分鐘前更新", "updated ${age / 60} min ago")
+        else -> t("${age / 3600} 小時前更新", "updated ${age / 3600} h ago")
+    }
+    val stale = age >= 0 && age * 1000 > staleAfterMs
+    val (text, color) = when {
+        !live -> t("即時資料暫時取不到，以下不是即時資訊", "Live data unavailable — this is not real-time") to c.warn
+        failed -> (t("更新失敗，顯示的是", "Update failed — showing data ") + ago.removeSuffix("更新").removeSuffix("updated ") + t("的資料", "")) to c.warn
+        stale -> (t("資料可能已過時 · ", "May be out of date · ") + ago) to c.warn
+        else -> ago to c.textMuted
+    }
+    androidx.compose.material3.Text(
+        t("來源：", "Source: ") + source + if (text.isNotBlank()) " · $text" else "",
+        style = cc.huhm.yotaipei.ui.Yo.type.label, color = color, modifier = modifier,
+    )
+}

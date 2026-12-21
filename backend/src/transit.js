@@ -78,8 +78,10 @@ export async function getMetro(env, fetchImpl = fetch) {
         }
       }
     } catch (e) {
-      messageZh = `營運狀態暫時無法取得（${e.message}）`;
+      // 取不到營運通報：不要假裝「營運正常」，改成「未知」
+      messageZh = '營運狀態暫時無法取得';
       messageEn = 'Service status temporarily unavailable';
+      for (const l of lines) { l.status = 'unknown'; l.messageZh = '目前無法取得營運狀態'; l.messageEn = 'Status unavailable'; }
     }
     let board = [];
     try {

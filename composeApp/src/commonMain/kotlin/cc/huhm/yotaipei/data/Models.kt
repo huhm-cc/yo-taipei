@@ -479,7 +479,7 @@ data class TrainEta(
 )
 
 @Serializable
-data class MetroResponse(val lines: List<MetroLine> = emptyList(), val board: List<TrainEta> = emptyList(), val messageZh: String? = null, val messageEn: String? = null, val updatedAt: Long = 0)
+data class MetroResponse(val lines: List<MetroLine> = emptyList(), val board: List<TrainEta> = emptyList(), val messageZh: String? = null, val messageEn: String? = null, val updatedAt: Long = 0, val source: String = "")
 
 @Serializable
 data class LineStation(val id: String, val nameZh: String, val nameEn: String = "", val lat: Double? = null, val lng: Double? = null)
@@ -506,7 +506,7 @@ data class BusStop(
 )
 
 @Serializable
-data class BusEta(val route: String = "", val items: List<BusStop> = emptyList(), val messageZh: String? = null, val messageEn: String? = null)
+data class BusEta(val route: String = "", val items: List<BusStop> = emptyList(), val messageZh: String? = null, val messageEn: String? = null, val source: String = "", val updatedAt: Long = 0)
 
 @Serializable
 data class YouBikeStation(
@@ -523,7 +523,7 @@ data class YouBikeStation(
 )
 
 @Serializable
-data class YouBikeResponse(val items: List<YouBikeStation> = emptyList())
+data class YouBikeResponse(val items: List<YouBikeStation> = emptyList(), val source: String = "", val updatedAt: Long = 0)
 
 // ---------------- 打卡與旅程 ----------------
 @Serializable

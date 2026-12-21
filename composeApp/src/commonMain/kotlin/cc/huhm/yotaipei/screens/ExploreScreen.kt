@@ -227,6 +227,8 @@ private fun NowCard(app: AppState, district: String?, crowd: CrowdResponse?) {
                     Spacer(Modifier.height(16.dp))
                     RainBars(w)
                 }
+                Spacer(Modifier.height(6.dp))
+                DataStamp(t("中央氣象署", "Central Weather Administration"), app.weather?.updatedAt ?: 0, staleAfterMs = 60 * 60_000L)
             }
         }
         val rainy = (w?.pop ?: 0) >= 60 || (w?.obsRainMm ?: 0.0) > 0.0 || crowd?.rainy == true

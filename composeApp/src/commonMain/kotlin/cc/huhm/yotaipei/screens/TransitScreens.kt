@@ -162,7 +162,7 @@ private fun MetroPane(app: AppState) {
                         }
                         Hairline(Modifier.padding(start = 32.dp))
                     }
-                    Text(t("每 30 秒自動更新", "Updates every 30 seconds"), style = Yo.type.label, color = c.textMuted, modifier = Modifier.padding(16.dp))
+                    DataStamp(t("交通部 TDX（每 30 秒更新）", "MOTC TDX (every 30 s)"), b.updatedAt, Modifier.padding(16.dp), failed = err != null, staleAfterMs = 3 * 60_000L)
                 }
             }
             val alerts = b?.lines.orEmpty().filter { it.status == "alert" }
@@ -209,6 +209,7 @@ private fun BusPane(app: AppState) {
             d == null -> Loading()
             d.items.isEmpty() -> EmptyState(l.pick(d.messageZh ?: "查無資料", d.messageEn))
             else -> {
+                DataStamp(t("交通部 TDX（每 30 秒更新）", "MOTC TDX (every 30 s)"), d.updatedAt, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), live = d.source != "static", failed = error != null, staleAfterMs = 3 * 60_000L)
                 val dirs = d.items.map { it.direction }.distinct().sorted()
                 if (dirs.size > 1) {
                     Segmented(dirs.map { it.toString() to (if (it == 0) t("去程", "Outbound") else t("返程", "Inbound")) }, dir.toString(), { dir = it.toInt() }, Modifier.padding(horizontal = 16.dp).fillMaxWidth())
@@ -250,6 +251,7 @@ private fun BikePane(app: AppState) {
         Box(Modifier.weight(1f)) {
             Loaded(h) { r ->
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                    DataStamp(t("台北市資料大平台 YouBike", "Taipei open data · YouBike"), r.updatedAt, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), staleAfterMs = 10 * 60_000L)
                     if (r.items.isEmpty()) EmptyState(t("找不到站點", "No stations found"))
                     r.items.take(40).forEach { s ->
                         ListRow(
