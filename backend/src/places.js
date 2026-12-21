@@ -52,6 +52,15 @@ function nearestStation(r, stations) {
 }
 
 /** 整理地址：去掉郵遞區號、重複的縣市區名 */
+/** 最後確認時間：人工／網路檢查過的日期，否則用資料更新時間 */
+function checkedAt(r) {
+  try {
+    const d = JSON.parse(r.info_json || '{}').closed_checked;
+    if (d) return Date.parse(`${d}T00:00:00+08:00`) || r.updated_at || null;
+  } catch { /* ignore */ }
+  return r.updated_at || null;
+}
+
 export function cleanAddress(a) {
   if (!a) return null;
   let s = String(a).replace(/\s+/g, '').replace(/^(\d{3,6})/, '').replace(/(市|縣)(\d{3,6})/g, '$1');
@@ -98,6 +107,7 @@ export function mapPlace(r, { stations, lat, lng, t = now(), summary } = {}) {
     mrt: nearestStation(r, stations),
     area: areaOf(r),
     closed: !!r.closed,
+    checkedAt: checkedAt(r),
   };
 }
 

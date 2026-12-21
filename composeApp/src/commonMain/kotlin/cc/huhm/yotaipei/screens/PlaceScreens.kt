@@ -194,7 +194,7 @@ fun PlaceDetailScreen(app: AppState, id: String) {
                     "community" -> t("使用者新增", "Added by users")
                     "link" -> t("使用者分享的地圖連結", "Shared map link")
                     else -> t("遊台北編輯整理", "YoTaipei editors")
-                },
+                } + (p.checkedAt?.let { t(" · 最後確認 ", " · Last checked ") + cc.huhm.yotaipei.dateText(it) } ?: ""),
                 style = Yo.type.label, color = c.textMuted, modifier = Modifier.padding(horizontal = 16.dp),
             )
         }

@@ -143,6 +143,7 @@ data class Place(
     val area: AreaRef? = null,
     val status: StallStatus? = null,
     val closed: Boolean = false,
+    val checkedAt: Long? = null,
 ) {
     fun infoText(key: String): String? = (info[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 }
@@ -789,3 +790,22 @@ data class AuditItem(val id: String = "", val action: String = "", val target: S
 
 @Serializable
 data class AuditList(val items: List<AuditItem> = emptyList())
+
+@Serializable
+data class QPlaces(val total: Int = 0, val noCoords: Int = 0, val noAddress: Int = 0, val approxAddress: Int = 0, val noHours: Int = 0, val closed: Int = 0, val stale: Int = 0)
+@Serializable
+data class QShops(val total: Int = 0, val closed: Int = 0, val noAddress: Int = 0, val approxAddress: Int = 0, val lastUpdate: Long = 0)
+@Serializable
+data class QCells(val total: Int = 0, val queued: Int = 0)
+@Serializable
+data class QGone(val id: String = "", val name: String = "", val reporters: Int = 0, val at: Long = 0)
+@Serializable
+data class QDup(val a: String = "", val b: String = "", val name: String = "")
+@Serializable
+data class QRef(val id: String = "", val name: String = "")
+@Serializable
+data class DataQuality(
+    val places: QPlaces = QPlaces(), val shops: QShops = QShops(), val cells: QCells = QCells(),
+    val goneReports: List<QGone> = emptyList(), val duplicates: List<QDup> = emptyList(),
+    val missingCoords: List<QRef> = emptyList(), val missingAddress: List<QRef> = emptyList(),
+)

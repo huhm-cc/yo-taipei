@@ -87,6 +87,8 @@ const routes = [
   ['GET', '/api/admin/support', admin.listTickets],
   ['GET', '/api/admin/errors', admin.listErrors],
   ['GET', '/api/admin/audit', admin.listAudit],
+  ['GET', '/api/admin/quality', admin.dataQuality],
+  ['POST', '/api/admin/places/:id/closed', admin.setClosed],
   ['POST', '/api/admin/support/:id', admin.answerTicket],
   ['GET', '/api/users', threads.searchUsers],
   ['GET', '/api/users/:username', threads.getProfile],

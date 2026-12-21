@@ -210,3 +210,68 @@ export async function listAudit({ db, env, request }) {
     `SELECT l.id, l.action, l.target, l.created_at, a.username FROM admin_log l LEFT JOIN accounts a ON a.id = l.account_id ORDER BY l.created_at DESC LIMIT 200`);
   return { items: rows.map((r) => ({ id: r.id, action: r.action, target: r.target, at: r.created_at, username: r.username || '管理權杖' })) };
 }
+
+/** 資料品質：缺座標、缺地址、疑似歇業、待處理回報、重複地點、資料新鮮度 */
+export async function dataQuality({ db, env, request }) {
+  await requireAdmin(request, db, env);
+  const t = Date.now();
+  const year = t - 365 * 86_400_000;
+  const [p, s, cells, gone, places] = await Promise.all([
+    db.first(`SELECT COUNT(*) AS total,
+        SUM(CASE WHEN lat IS NULL OR lng IS NULL THEN 1 ELSE 0 END) AS no_coords,
+        SUM(CASE WHEN address IS NULL OR address = '' THEN 1 ELSE 0 END) AS no_address,
+        SUM(CASE WHEN address LIKE '%（附近）%' THEN 1 ELSE 0 END) AS approx_address,
+        SUM(CASE WHEN hours IS NULL OR hours = '' THEN 1 ELSE 0 END) AS no_hours,
+        SUM(CASE WHEN closed = 1 THEN 1 ELSE 0 END) AS closed,
+        SUM(CASE WHEN closed = 0 AND updated_at < ? THEN 1 ELSE 0 END) AS stale
+      FROM places`, [year]),
+    db.first(`SELECT COUNT(*) AS total,
+        SUM(CASE WHEN closed = 1 THEN 1 ELSE 0 END) AS closed,
+        SUM(CASE WHEN closed = 0 AND (address IS NULL OR address = '') THEN 1 ELSE 0 END) AS no_address,
+        SUM(CASE WHEN closed = 0 AND address LIKE '%（附近）%' THEN 1 ELSE 0 END) AS approx_address,
+        MAX(updated_at) AS last_update
+      FROM shops`),
+    db.first('SELECT SUM(CASE WHEN fetched_at = 0 THEN 1 ELSE 0 END) AS queued, COUNT(*) AS total FROM shop_cells'),
+    db.all(`SELECT r.place_id, COUNT(DISTINCT r.account_id) AS n, MAX(r.created_at) AS at, COALESCE(p.name, s.name) AS name
+      FROM place_reports r LEFT JOIN places p ON p.id = r.place_id LEFT JOIN shops s ON s.id = r.place_id
+      WHERE r.kind = 'gone' AND COALESCE(p.closed, s.closed, 0) = 0 GROUP BY r.place_id ORDER BY at DESC LIMIT 30`),
+    db.all('SELECT id, name, lat, lng, address, closed FROM places'),
+  ]);
+  // 重複地點：同名（去空白）且相距 60 公尺內
+  const norm = (x) => String(x || '').replace(/\s+/g, '').toLowerCase();
+  const dist = (a, b) => {
+    const r = Math.PI / 180;
+    const x = Math.sin(((b.lat - a.lat) * r) / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(((b.lng - a.lng) * r) / 2) ** 2;
+    return 12742000 * Math.asin(Math.sqrt(x));
+  };
+  const byName = new Map();
+  for (const x of places) if (!x.closed && Number.isFinite(x.lat)) { const k = norm(x.name); byName.set(k, [...(byName.get(k) || []), x]); }
+  const duplicates = [];
+  for (const list of byName.values()) {
+    for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+      if (dist(list[i], list[j]) < 60) duplicates.push({ a: list[i].id, b: list[j].id, name: list[i].name });
+    }
+  }
+  const sample = (f) => places.filter(f).slice(0, 20).map((x) => ({ id: x.id, name: x.name }));
+  return {
+    places: { total: p.total, noCoords: p.no_coords || 0, noAddress: p.no_address || 0, approxAddress: p.approx_address || 0, noHours: p.no_hours || 0, closed: p.closed || 0, stale: p.stale || 0 },
+    shops: { total: s.total, closed: s.closed || 0, noAddress: s.no_address || 0, approxAddress: s.approx_address || 0, lastUpdate: s.last_update || 0 },
+    cells: { total: cells?.total || 0, queued: cells?.queued || 0 },
+    goneReports: gone.map((g) => ({ id: g.place_id, name: g.name || g.place_id, reporters: g.n, at: g.at })),
+    duplicates: duplicates.slice(0, 30),
+    missingCoords: sample((x) => !x.closed && !Number.isFinite(x.lat)),
+    missingAddress: sample((x) => !x.closed && !x.address),
+  };
+}
+
+/** 管理員把地點標成歇業／恢復營業 */
+export async function setClosed({ db, env, request, params }) {
+  await requireAdmin(request, db, env);
+  const body = await request.json().catch(() => ({}));
+  const v = body.closed ? 1 : 0;
+  await db.execute('UPDATE places SET closed = ? WHERE id = ?', [v, params.id]);
+  await db.execute('UPDATE shops SET closed = ? WHERE id = ?', [v, params.id]);
+  const { invalidatePlaces } = await import('./places.js');
+  invalidatePlaces();
+  return { ok: true, closed: !!v };
+}

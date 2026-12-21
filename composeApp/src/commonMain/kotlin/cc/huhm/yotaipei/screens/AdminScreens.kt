@@ -1,5 +1,6 @@
 package cc.huhm.yotaipei.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -51,7 +52,7 @@ import cc.huhm.yotaipei.ui.Yo
 import cc.huhm.yotaipei.ui.YoCard
 import kotlinx.coroutines.delay
 
-private val SECTIONS = listOf("overview", "reports", "threads", "users", "broadcast", "support", "audit")
+private val SECTIONS = listOf("overview", "reports", "threads", "users", "broadcast", "support", "quality", "audit")
 
 @Composable
 fun AdminScreen(app: AppState, section: String) {
@@ -67,7 +68,7 @@ fun AdminScreen(app: AppState, section: String) {
         ChipRow(Modifier.padding(vertical = 8.dp)) {
             listOf(
                 "overview" to t("總覽", "Overview"), "reports" to t("檢舉", "Reports"), "threads" to t("串文", "Threads"),
-                "users" to t("會員", "Members"), "broadcast" to t("公告推播", "Announce"), "support" to t("客服", "Support"), "audit" to t("管理紀錄", "Audit log"),
+                "users" to t("會員", "Members"), "broadcast" to t("公告推播", "Announce"), "support" to t("客服", "Support"), "quality" to t("資料品質", "Data quality"), "audit" to t("管理紀錄", "Audit log"),
             ).forEach { (id, label) -> Chip(label, current == id, { go(id) }) }
         }
         when (current) {
@@ -77,6 +78,7 @@ fun AdminScreen(app: AppState, section: String) {
             "broadcast" -> AdminBroadcast(app)
             "support" -> AdminSupport(app)
             "audit" -> AdminAudit(app)
+            "quality" -> AdminQuality(app)
             else -> AdminOverviewPane(app, go)
         }
     }
@@ -358,6 +360,63 @@ private fun AdminAudit(app: AppState) {
                     Text(r.action + (r.target?.let { " → $it" } ?: ""), style = Yo.type.small, color = c.text)
                 }
                 cc.huhm.yotaipei.ui.Hairline(Modifier.padding(start = 16.dp))
+            }
+        }
+    }
+}
+
+
+/** 資料品質：一眼看出哪些資料要補 */
+@Composable
+private fun AdminQuality(app: AppState) {
+    val c = Yo.colors
+    var reload by remember { mutableStateOf(0) }
+    val h = rememberLoad(app, "quality", reload) { app.api.adminQuality() }
+    Loaded(h) { q: cc.huhm.yotaipei.data.DataQuality ->
+        ScrollPage {
+            fun pct(n: Int, total: Int) = if (total == 0) "0%" else "${(n * 1000 / total) / 10.0}%"
+            SectionHeader(t("收錄地點 ${q.places.total} 個", "${q.places.total} listed places"))
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatCard(t("缺座標", "No coords"), q.places.noCoords, Modifier.weight(1f)) {}
+                StatCard(t("缺地址", "No address"), q.places.noAddress, Modifier.weight(1f)) {}
+                StatCard(t("只有路名", "Street only"), q.places.approxAddress, Modifier.weight(1f)) {}
+            }
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatCard(t("缺營業時間", "No hours"), q.places.noHours, Modifier.weight(1f)) {}
+                StatCard(t("一年沒更新", "Stale >1y"), q.places.stale, Modifier.weight(1f)) {}
+                StatCard(t("已歇業", "Closed"), q.places.closed, Modifier.weight(1f)) {}
+            }
+            SectionHeader(t("商家資料庫 ${q.shops.total} 家", "${q.shops.total} shops"))
+            Text(
+                t("缺地址 ${q.shops.noAddress}（${pct(q.shops.noAddress, q.shops.total)}）· 只有路名 ${q.shops.approxAddress} · 已歇業 ${q.shops.closed}\n附近區域 ${q.cells.total} 格，待抓 ${q.cells.queued} 格 · 最後更新 ${if (q.shops.lastUpdate > 0) cc.huhm.yotaipei.relativeTime(q.shops.lastUpdate, cc.huhm.yotaipei.lang()) else "—"}",
+                  "No address ${q.shops.noAddress} · street only ${q.shops.approxAddress} · closed ${q.shops.closed}\nCells ${q.cells.total}, queued ${q.cells.queued}"),
+                style = Yo.type.small, color = c.textSecondary, modifier = Modifier.padding(horizontal = 16.dp),
+            )
+            SectionHeader(t("「這家店不在了」待處理 ${q.goneReports.size}", "Closure reports ${q.goneReports.size}"))
+            q.goneReports.forEach { g ->
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clickable { app.navigate(Route.PlaceDetail(g.id)) }) {
+                        Text(g.name, style = Yo.type.bodyStrong, color = c.text)
+                        Text(t("${g.reporters} 人回報 · ", "${g.reporters} reports · ") + cc.huhm.yotaipei.relativeTime(g.at, cc.huhm.yotaipei.lang()), style = Yo.type.label, color = c.textMuted)
+                    }
+                    SecondaryButton(t("確認歇業", "Mark closed"), { app.act { app.api.adminSetClosed(g.id, true); app.toast(app.tr("已拿掉", "Removed")); reload++ } })
+                }
+            }
+            if (q.duplicates.isNotEmpty()) {
+                SectionHeader(t("可能重複 ${q.duplicates.size}", "Possible duplicates ${q.duplicates.size}"))
+                q.duplicates.forEach { d ->
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(d.name, style = Yo.type.small, color = c.text, modifier = Modifier.weight(1f).clickable { app.navigate(Route.PlaceDetail(d.a)) })
+                        SecondaryButton(t("隱藏其中一筆", "Hide one"), { app.act { app.api.adminSetClosed(d.b, true); app.toast(app.tr("已隱藏重複的那筆", "Hidden")); reload++ } })
+                    }
+                }
+            }
+            listOf(t("缺座標的地點", "Missing coordinates") to q.missingCoords, t("缺地址的地點", "Missing address") to q.missingAddress).forEach { (title, list) ->
+                if (list.isEmpty()) return@forEach
+                SectionHeader(title)
+                list.forEach { r ->
+                    Text(r.name, style = Yo.type.small, color = c.accent, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).clickable { app.navigate(Route.PlaceDetail(r.id)) })
+                }
             }
         }
     }
