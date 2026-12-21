@@ -283,8 +283,8 @@ class Api(private val session: Session) {
         send(HttpMethod.Get, "/api/transit/youbike", YouBikeResponse.serializer(), mapOf("lat" to lat?.toString(), "lng" to lng?.toString(), "q" to q))
 
     // ---------------- AI 行程 ----------------
-    suspend fun generatePlan(days: Int, companion: String, interests: List<String>) =
-        send(HttpMethod.Post, "/api/itineraries/generate", Plan.serializer(), body = obj("days" to days, "companion" to companion, "interests" to interests))
+    suspend fun generatePlan(days: Int, companion: String, interests: List<String>, accessible: Boolean = false, startDate: String? = null) =
+        send(HttpMethod.Post, "/api/itineraries/generate", Plan.serializer(), body = obj("days" to days, "companion" to companion, "interests" to interests, "accessible" to accessible, "startDate" to startDate))
     suspend fun saveItinerary(title: String, companion: String, interests: List<String>, plan: Plan) =
         send(HttpMethod.Post, "/api/itineraries", SavedItinerary.serializer(), body = obj("title" to title, "companion" to companion, "interests" to interests, "plan" to json.encodeToJsonElement(Plan.serializer(), plan)))
     suspend fun itineraries() = send(HttpMethod.Get, "/api/itineraries", ItineraryList.serializer())

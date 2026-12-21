@@ -445,29 +445,53 @@ fun PlannerScreen(app: AppState) {
     var interests by remember { mutableStateOf(setOf("food", "heritage")) }
     var plan by remember { mutableStateOf<Plan?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var accessible by remember { mutableStateOf(false) }
+    var startDay by remember { mutableStateOf("tomorrow") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(t("天數", "Days"), style = Yo.type.label, color = c.textSecondary, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
         Segmented((1..3).map { "$it" to t("$it 天", "$it day" + if (it > 1) "s" else "") }, "$days", { days = it.toInt() }, Modifier.padding(horizontal = 16.dp).fillMaxWidth())
         Text(t("和誰去", "With"), style = Yo.type.label, color = c.textSecondary, modifier = Modifier.padding(start = 16.dp))
-        Segmented(listOf("solo" to t("自己", "Solo"), "couple" to t("情侶", "Couple"), "family" to t("家庭", "Family"), "friends" to t("朋友", "Friends")), companion, { companion = it }, Modifier.padding(horizontal = 16.dp).fillMaxWidth())
+        Segmented(listOf("solo" to t("自己", "Solo"), "couple" to t("情侶", "Couple"), "family" to t("家庭", "Family"), "friends" to t("朋友", "Friends"), "senior" to t("長輩", "Seniors")), companion, { companion = it }, Modifier.padding(horizontal = 16.dp).fillMaxWidth())
         Text(t("想玩什麼", "Interests"), style = Yo.type.label, color = c.textSecondary, modifier = Modifier.padding(start = 16.dp))
         ChipRow { INTERESTS.forEach { (id, n) -> Chip(l.pick(n.first, n.second), id in interests, { interests = if (id in interests) interests - id else interests + id }) } }
+        Text(t("哪天出發、其他需求", "When & needs"), style = Yo.type.label, color = c.textSecondary, modifier = Modifier.padding(start = 16.dp))
+        ChipRow {
+            Chip(t("今天", "Today"), startDay == "today", { startDay = "today" })
+            Chip(t("明天", "Tomorrow"), startDay == "tomorrow", { startDay = "tomorrow" })
+            Chip(t("輪椅／無障礙", "Wheelchair / step-free"), accessible, { accessible = !accessible })
+        }
         PrimaryButton(t("產生行程", "Generate"), {
             busy = true
-            app.act { try { plan = app.api.generatePlan(days, companion, interests.toList()) } finally { busy = false } }
+            val day = dateText(nowMillis() + if (startDay == "tomorrow") 86_400_000L else 0L).replace('/', '-')
+            app.act { try { plan = app.api.generatePlan(days, companion, interests.toList(), accessible, day) } finally { busy = false } }
         }, Modifier.padding(horizontal = 16.dp).fillMaxWidth(), loading = busy)
         val p = plan
         if (p != null) {
             Text(l.pick(p.summaryZh, p.summaryEn), style = Yo.type.body, color = c.textSecondary, modifier = Modifier.padding(horizontal = 16.dp))
             p.days.forEach { d ->
                 SectionHeader(t("第 ${d.day} 天", "Day ${d.day}") + " · " + l.pick(d.titleZh, d.titleEn))
+                d.walkMeters?.let { wm ->
+                    Text(
+                        t("今天步行約 ${if (wm >= 1000) "${wm / 100 / 10.0} 公里" else "$wm 公尺"}（上限 ${(d.walkLimit ?: 0) / 1000.0} 公里，超過的路段改搭車）", "About ${wm} m of walking today"),
+                        style = Yo.type.label, color = c.textMuted, modifier = Modifier.padding(horizontal = 16.dp),
+                    )
+                }
                 Column {
                     d.items.forEach { it0 ->
+                        if (it0.travelMode != null) {
+                            Text(
+                                (if (it0.travelMode == "walk") t("↓ 步行約 ${it0.travelMin} 分", "↓ Walk ~${it0.travelMin} min") + (it0.travelMeters?.let { t("（$it 公尺）", " ($it m)") } ?: "")
+                                else t("↓ 搭捷運／公車約 ${it0.travelMin} 分", "↓ MRT/bus ~${it0.travelMin} min")),
+                                style = Yo.type.label, color = c.textMuted, modifier = Modifier.padding(start = 72.dp, top = 2.dp),
+                            )
+                        }
                         Row(Modifier.fillMaxWidth().then(if (it0.spotId != null) Modifier.tap { app.navigate(Route.PlaceDetail(it0.spotId)) } else Modifier).padding(horizontal = 16.dp, vertical = 8.dp)) {
                             Text(it0.time, style = Yo.type.bodyStrong, color = c.text, modifier = Modifier.width(56.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(l.pick(it0.nameZh, it0.nameEn), style = Yo.type.body, color = c.text)
                                 Text(listOf(districtName(it0.districtId, l), l.pick(it0.noteZh, it0.noteEn)).filter { it.isNotBlank() }.joinToString(" · "), style = Yo.type.small, color = c.textMuted)
+                                it0.warnZh?.let { Text(l.pick(it, it0.warnEn), style = Yo.type.small, color = c.warn) }
+                                if (it0.hoursUnknown) Text(t("營業時間未知，出發前請確認", "Opening hours unknown"), style = Yo.type.label, color = c.textMuted)
                             }
                             if (it0.indoor) Tag(t("室內", "Indoor"))
                         }
@@ -475,6 +499,10 @@ fun PlannerScreen(app: AppState) {
                 }
             }
             Text(if (p.source == "nvidia") t("由 NVIDIA Nemotron 規劃", "Planned with NVIDIA Nemotron") else t("依規則規劃", "Rule-based plan"), style = Yo.type.label, color = c.textMuted, modifier = Modifier.padding(horizontal = 16.dp))
+            Text(
+                l.pick(p.disclaimerZh.ifBlank { "時間與交通是估算的，出發前請再確認營業時間、公休日與即時交通。" }, p.disclaimerEn.ifBlank { "Times are estimates — check hours and live transit before you go." }),
+                style = Yo.type.label, color = c.warn, modifier = Modifier.padding(horizontal = 16.dp),
+            )
             SecondaryButton(t("儲存行程", "Save itinerary"), {
                 app.act {
                     app.api.saveItinerary(l.pick("${days} 天台北行程", "${days}-day Taipei plan"), companion, interests.toList(), p)

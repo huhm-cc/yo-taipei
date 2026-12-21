@@ -42,3 +42,21 @@ test('image sniffing rejects fake images', async () => {
   assert.equal(sniffImage(Uint8Array.from([0xff, 0xd8, 0xff, 0xe0])), 'image/jpeg');
   assert.equal(sniffImage(new TextEncoder().encode('<svg onload=alert(1)>')), null);
 });
+
+test('itinerary refine: travel legs, closed-hours swap, walk limit', async () => {
+  const { refinePlan, estimateLeg } = await import('../src/ai.js');
+  assert.equal(estimateLeg({ lat: 25.04, lng: 121.5 }, { lat: 25.041, lng: 121.5 }).mode, 'walk');
+  assert.equal(estimateLeg({ lat: 25.04, lng: 121.5 }, { lat: 25.08, lng: 121.55 }).mode, 'transit');
+  const spots = [
+    { id: 'a', category: 'attraction', lat: 25.04, lng: 121.5, hours: '09:00-18:00' },
+    { id: 'b', category: 'food', lat: 25.041, lng: 121.501, hours: 'Mo-Su 17:00-23:00' },
+    { id: 'c', category: 'food', lat: 25.042, lng: 121.5, hours: 'Mo-Su 11:00-15:00' },
+  ];
+  const item = (id, time, dur, category) => ({ spotId: id, time, durationMin: dur, category });
+  const plan = { days: [{ day: 1, items: [item('a', '09:30', 120, 'attraction'), item('b', '12:00', 60, 'food')] }] };
+  const out = refinePlan(plan, spots, { startDate: '2026-12-22', companion: 'solo' });
+  const lunch = out.days[0].items[1];
+  assert.equal(lunch.spotId, 'c'); // b 中午沒開 → 換成附近有開的 c
+  assert.equal(lunch.travelMode, 'walk');
+  assert.ok(out.disclaimerZh);
+});

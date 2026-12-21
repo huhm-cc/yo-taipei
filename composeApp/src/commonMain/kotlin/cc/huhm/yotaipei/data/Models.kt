@@ -557,10 +557,16 @@ data class PlanItem(
     val indoor: Boolean = false,
     val noteZh: String = "",
     val noteEn: String = "",
+    val travelMode: String? = null,
+    val travelMin: Int? = null,
+    val travelMeters: Int? = null,
+    val warnZh: String? = null,
+    val warnEn: String? = null,
+    val hoursUnknown: Boolean = false,
 )
 
 @Serializable
-data class PlanDay(val day: Int = 1, val titleZh: String = "", val titleEn: String = "", val items: List<PlanItem> = emptyList())
+data class PlanDay(val day: Int = 1, val titleZh: String = "", val titleEn: String = "", val items: List<PlanItem> = emptyList(), val walkMeters: Int? = null, val walkLimit: Int? = null)
 
 @Serializable
 data class Plan(
@@ -572,6 +578,8 @@ data class Plan(
     val rainAware: Boolean = false,
     val generatedAt: Long = 0,
     val fallbackReason: String? = null,
+    val disclaimerZh: String = "",
+    val disclaimerEn: String = "",
 )
 
 @Serializable

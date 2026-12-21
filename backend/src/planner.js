@@ -1,6 +1,6 @@
 // AI 智慧行程：產生、儲存、編輯、刪除
 import { requireAccount, currentAccount } from './auth.js';
-import { generatePlan, COMPANIONS, INTERESTS } from './ai.js';
+import { refinePlan, generatePlan, COMPANIONS, INTERESTS } from './ai.js';
 import { bad, forbidden, int, notFound, now, oneOf, readJson, str, tooMany, uid } from './util.js';
 
 function mapItinerary(r) {
@@ -34,8 +34,12 @@ export async function generate({ db, env, request }) {
   const interests = parseInterests(body.interests);
   rateLimit(acc.id);
 
-  const spots = (await db.all("SELECT id, district_id, grp, category, name, name_en, desc_zh, desc_en, tags FROM places WHERE source = 'curated' AND grp IN ('sight','food','stay') AND district_id IS NOT NULL AND category <> 'stall'"))
-    .map((p) => ({ id: p.id, district_id: p.district_id, category: p.grp === 'stay' ? 'stay' : p.grp === 'food' ? 'food' : 'attraction', name_zh: p.name, name_en: p.name_en || p.name, desc_zh: p.desc_zh, desc_en: p.desc_en, tags: (p.tags || '').replace(/^,|,$/g, ''), indoor: (p.tags || '').includes(',indoor,') ? 1 : 0, rating: 0 }));
+  const accessible = body.accessible === true || body.accessible === 'true';
+  const startDate = /^\d{4}-\d{2}-\d{2}$/.test(String(body.startDate || '')) ? String(body.startDate) : null;
+  const spots = (await db.all("SELECT id, district_id, grp, category, name, name_en, desc_zh, desc_en, tags, hours, lat, lng FROM places WHERE source = 'curated' AND closed = 0 AND grp IN ('sight','food','stay') AND district_id IS NOT NULL AND category <> 'stall'"))
+    .map((p) => ({ id: p.id, district_id: p.district_id, category: p.grp === 'stay' ? 'stay' : p.grp === 'food' ? 'food' : 'attraction', name_zh: p.name, name_en: p.name_en || p.name, desc_zh: p.desc_zh, desc_en: p.desc_en, tags: (p.tags || '').replace(/^,|,$/g, ''), indoor: (p.tags || '').includes(',indoor,') ? 1 : 0, rating: 0, hours: p.hours, lat: p.lat, lng: p.lng }))
+    // 無障礙行程只排有無障礙標記、或不是步道的地點
+    .filter((s) => !accessible || s.tags.includes('accessible') || !s.tags.includes('trail'));
   if (!spots.length) throw bad('目前沒有可排入的景點');
   // 依目前氣象快取判斷是否要啟動雨天備案
   let rainy = interests.includes('rainy');
@@ -47,7 +51,7 @@ export async function generate({ db, env, request }) {
       if (avgPop >= 60) rainy = true;
     }
   } catch { /* 忽略 */ }
-  const plan = await generatePlan(env, { spots, days, companion, interests, rainy });
+  const plan = refinePlan(await generatePlan(env, { spots, days, companion, interests, rainy, accessible }), spots, { startDate, companion, accessible });
   plan.avgPop = avgPop;
   return plan;
 }
@@ -73,8 +77,14 @@ function sanitizePlan(plan, days) {
         indoor: !!it.indoor,
         noteZh: s(it.noteZh, 120),
         noteEn: s(it.noteEn, 240),
+        ...(it.travelMode ? { travelMode: it.travelMode === 'walk' ? 'walk' : 'transit', travelMin: Math.max(0, Math.min(240, parseInt(it.travelMin, 10) || 0)), travelMeters: Number.isFinite(Number(it.travelMeters)) ? Math.round(Number(it.travelMeters)) : null } : {}),
+        ...(it.warnZh ? { warnZh: s(it.warnZh, 80), warnEn: s(it.warnEn, 160) } : {}),
+        ...(it.hoursUnknown ? { hoursUnknown: true } : {}),
       })),
+      ...(Number.isFinite(Number(d.walkMeters)) ? { walkMeters: Math.round(Number(d.walkMeters)), walkLimit: Math.round(Number(d.walkLimit) || 0) } : {}),
     })),
+    disclaimerZh: s(plan.disclaimerZh, 200),
+    disclaimerEn: s(plan.disclaimerEn, 300),
     source: plan.source === 'nvidia' ? 'nvidia' : 'rules',
     model: plan.model ? s(plan.model, 80) : null,
     summaryZh: s(plan.summaryZh, 300),
