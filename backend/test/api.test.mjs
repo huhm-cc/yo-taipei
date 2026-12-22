@@ -680,6 +680,11 @@ test('seo: per-url titles, place structured data, sitemap, robots', async () => 
   assert.equal((html.match(/<title>/g) || []).length, 1);
   assert.match(html, /<main id="seo"/);
   assert.equal((await seoFor('/place/nope', '', db)).status, 404);
+  // 附近商店（shops 表）的分享連結也要有店名
+  await db.all("INSERT OR REPLACE INTO shops (id, source, name, category, grp, address, lat, lng, created_at, updated_at) VALUES ('shop-seo1','osm','測試豆花','restaurant','food','新北市板橋區文化路一段1號',25.01,121.46,1,1)", []);
+  const shop = await seoFor('/place/shop-seo1', '', db);
+  assert.match(shop.title, /測試豆花｜板橋區/);
+  assert.equal(shop.jsonLd.address.addressRegion, '新北市');
   assert.match((await seoFor('/toilet', '', db)).title, /公廁/);
   assert.match((await seoFor('/places', '?theme=cafes', db)).title, /咖啡/);
   assert.match((await seoFor('/night-markets/shilin', '', db)).title, /士林夜市/);

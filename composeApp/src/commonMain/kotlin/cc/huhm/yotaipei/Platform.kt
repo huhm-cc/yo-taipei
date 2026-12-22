@@ -73,6 +73,9 @@ expect fun currentPath(): String?
 /** 更新網址列（Web）；Android 不處理 */
 expect fun setPath(path: String, replace: Boolean)
 
+/** 瀏覽器分頁的標題（Web）；Android 不處理 */
+expect fun setPageTitle(title: String)
+
 /** 瀏覽器上一頁／下一頁；Android 是通知點進來時 */
 expect fun onPathChanged(listener: (String) -> Unit)
 

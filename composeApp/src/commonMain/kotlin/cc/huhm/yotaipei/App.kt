@@ -112,7 +112,6 @@ fun App() {
         }
         setPath(path, replace = false)
     }
-
     // 切到背景（或別的分頁）就停止輪詢，回來時馬上補一次
     val visible by rememberAppVisible()
     LaunchedEffect(visible) { app.visible = visible }
@@ -207,8 +206,23 @@ private val NAV = listOf(
     NavItem(Tab.Me, Icons.Outlined.Person, "我的", "Me"),
 )
 
+/** 分頁標題跟著畫面換；第一次打開時用伺服器給的標題 */
+@Composable
+private fun PageTitle(app: AppState) {
+    val top = app.stack.lastOrNull()
+    val nav = NAV.first { it.tab == app.tab }
+    val title = if (top != null) routeTitle(app, top) else t(nav.zh, nav.en)
+    var opened by remember { mutableStateOf(false) }
+    LaunchedEffect(top, title) {
+        // 地點頁自己會換成店名
+        if (opened && top !is Route.PlaceDetail) setPageTitle(title)
+        opened = true
+    }
+}
+
 @Composable
 private fun MainShell(app: AppState) {
+    PageTitle(app)
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 840.dp
         if (wide) {

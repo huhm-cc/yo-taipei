@@ -2,10 +2,11 @@
 import { MAGAZINE, NIGHT_MARKETS, AREAS, THEMES } from './guides.js';
 import { FACILITY_TYPES } from './facilities.js';
 import { loadPlaces } from './places.js';
+import { getShopRow } from './shops.js';
 
 export const SITE = 'https://yotp.huhm.cc';
 const NAME = '遊台北 YoTaipei';
-const DEFAULT_DESC = '遊台北：台北 585 家店家景點、捷運公車即時到站、雨天室內備案、一鍵找公廁飲水機哺乳室、外語求助卡、夜市攤位與退稅，加上在地人的台北串文。';
+const DEFAULT_DESC = '遊台北：雙北 7 萬多個店家景點、捷運公車即時到站、雨天室內備案、一鍵找公廁飲水機哺乳室、外語求助卡、夜市攤位與退稅，加上在地人的台北串文。';
 
 const DISTRICTS = {
   zhongzheng: '中正區', datong: '大同區', zhongshan: '中山區', songshan: '松山區', daan: '大安區', wanhua: '萬華區',
@@ -83,9 +84,12 @@ export async function seoFor(rawPath, search, db) {
   }
 
   if (segs[0] === 'place' && segs[1] && db) {
-    const p = await db.first('SELECT * FROM places WHERE id = ?', [segs[1]]).catch(() => null);
+    const p = await db.first('SELECT * FROM places WHERE id = ?', [segs[1]]).catch(() => null) || await getShopRow(db, segs[1]).catch(() => null);
     if (!p) return page('找不到這個地點', DEFAULT_DESC, '', null, 404);
-    const district = DISTRICTS[p.district_id] || '台北市';
+    // 雙北的店家不一定有行政區代碼，從地址看是哪一區
+    const at = /^(..市)(.{1,3}區)/.exec(p.address || '');
+    const city = at ? at[1].replace('台', '臺') : '臺北市';
+    const district = DISTRICTS[p.district_id] || (at ? at[2] : '台北市');
     const desc = p.desc_zh || `${p.name}位於${district}${p.address ? '，' + p.address : ''}。${p.type_label || ''}`;
     const facts = [
       p.address && ['地址', p.address], p.hours && ['營業時間', p.hours], p.phone && ['電話', p.phone],
@@ -94,9 +98,9 @@ export async function seoFor(rawPath, search, db) {
     const html = `<p>${esc(desc)}</p><dl>${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
     const ld = {
       '@context': 'https://schema.org',
-      '@type': p.grp === 'food' ? 'Restaurant' : p.grp === 'stay' ? 'LodgingBusiness' : 'TouristAttraction',
+      '@type': { food: 'Restaurant', stay: 'LodgingBusiness', shop: 'Store', service: 'LocalBusiness' }[p.grp] || 'TouristAttraction',
       name: p.name, alternateName: p.name_en || undefined, description: clip(desc, 300),
-      address: p.address ? { '@type': 'PostalAddress', streetAddress: p.address, addressLocality: district, addressRegion: '臺北市', addressCountry: 'TW' } : undefined,
+      address: p.address ? { '@type': 'PostalAddress', streetAddress: p.address, addressLocality: district, addressRegion: city, addressCountry: 'TW' } : undefined,
       telephone: p.phone || undefined, url: `${SITE}/place/${encodeURIComponent(p.id)}`,
       geo: p.lat != null ? { '@type': 'GeoCoordinates', latitude: p.lat, longitude: p.lng } : undefined,
     };

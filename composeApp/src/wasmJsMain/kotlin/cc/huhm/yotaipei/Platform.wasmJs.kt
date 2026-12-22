@@ -212,6 +212,10 @@ actual fun currentPath(): String? = jsPathname()
 
 actual fun setPath(path: String, replace: Boolean) = jsSetPath(path, replace)
 
+private fun jsSetTitle(title: String) { js("document.title = title") }
+
+actual fun setPageTitle(title: String) = jsSetTitle(title + "｜遊台北")
+
 actual fun onPathChanged(listener: (String) -> Unit) = jsOnPopState(listener)
 
 // ---------------- Web Push ----------------

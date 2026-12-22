@@ -78,6 +78,7 @@ fun PlaceDetailScreen(app: AppState, id: String) {
         val fav = favorite ?: d.favorite
         val rep = reports ?: d.reports
         androidx.compose.runtime.LaunchedEffect(p.id) {
+            cc.huhm.yotaipei.setPageTitle(p.name)
             app.session.visited(cc.huhm.yotaipei.data.RecentPlace(p.id, p.name, listOfNotNull(p.typeLabel.takeIf { it.isNotBlank() }, p.address).joinToString(" · ").take(60)))
         }
         ScrollPage {

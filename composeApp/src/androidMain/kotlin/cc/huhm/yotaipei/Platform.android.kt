@@ -293,6 +293,8 @@ actual fun currentPath(): String? = AndroidApp.pendingPath.also { AndroidApp.pen
 
 actual fun setPath(path: String, replace: Boolean) {}
 
+actual fun setPageTitle(title: String) {}
+
 actual fun onPathChanged(listener: (String) -> Unit) = AndroidApp.setPathListener(listener)
 
 // ---------------- 通知（本機通知＋WorkManager 每 15 分鐘檢查） ----------------
