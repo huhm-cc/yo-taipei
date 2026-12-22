@@ -82,6 +82,35 @@ data class ChangeEntry(val version: String, val date: String, val titleZh: Strin
 
 val CHANGELOG = listOf(
     ChangeEntry(
+        "1.3.0", "2026-12-22", "地圖、交通與店家資料大升級", "Better map, transit and place data",
+        listOf(
+            "地圖縮小時圖釘會合併成數字，可以在地圖上搜尋，點圖釘就有店家卡片，還能只看現在有開的店",
+            "公車可以看附近站牌與到站時間，並加入新北公車與新北 YouBike",
+            "捷運站顯示今天的首末班車",
+            "下車提醒換到別的頁面也會繼續",
+            "電台可以在背景播放，也能設定睡眠定時",
+            "店家顯示一週營業時間與幾點打烊，更多地址補上門牌",
+            "發現資料有誤可以建議修改",
+            "設定裡可以查看登入中的裝置並遠端登出",
+            "AI 行程最多 5 天，可以看地圖與分享",
+            "深色模式可以跟著系統",
+            "修正地圖一直顯示收集中、公車站序、營業時間判讀、照片轉向與分享連結等問題",
+        ),
+        listOf(
+            "Map: grouped pins, search, place cards and an open-now filter",
+            "Nearby bus stops with arrivals, plus New Taipei buses and YouBike",
+            "First and last trains for each MRT station",
+            "The stop alarm keeps running across pages",
+            "Radio plays in the background, with a sleep timer",
+            "Weekly opening hours, closing times and more street numbers",
+            "Suggest a correction when a place is wrong",
+            "See signed-in devices and sign them out remotely",
+            "AI itineraries up to 5 days, with map and sharing",
+            "Dark mode can follow your system",
+            "Fixes for the map, bus stop order, opening hours, photo rotation and share links",
+        ),
+    ),
+    ChangeEntry(
         "1.2.2", "2026-12-21", "更可靠的資料與行程", "More reliable data and plans",
         listOf(
             "AI 行程會對照營業時間，店休自動換成附近有開的地點",
