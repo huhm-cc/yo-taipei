@@ -1,0 +1,26 @@
+# 每週把捷運車站、首末班車、公車路線與站牌存進 Turso（只寫資料庫，不會打包 APK 或部署網站）
+name: Sync transit data
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '37 19 * * 2'   # 每週三台北時間 03:37
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: cd backend && node scripts/sync-tdx.mjs
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
+          TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
