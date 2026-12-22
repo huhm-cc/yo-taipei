@@ -450,6 +450,14 @@ val LocalApi = androidx.compose.runtime.staticCompositionLocalOf<Api?> { null }
 object ImageMemoryCache {
     val bitmaps = mutableStateMapOf<String, ImageBitmap>()
     val failed = mutableStateMapOf<String, Boolean>()
+    private val order = ArrayDeque<String>()
+
+    /** 最多留 80 張照片，超過就丟掉最早的 */
+    fun put(url: String, bmp: ImageBitmap) {
+        if (url !in bitmaps) order.addLast(url)
+        bitmaps[url] = bmp
+        while (order.size > 80) bitmaps.remove(order.removeFirst())
+    }
 }
 
 @OptIn(ExperimentalResourceApi::class)
@@ -457,11 +465,11 @@ object ImageMemoryCache {
 fun RemoteImage(url: String, api: Api, modifier: Modifier = Modifier, contentScale: ContentScale = ContentScale.Crop) {
     val cached = ImageMemoryCache.bitmaps[url]
     val failed = ImageMemoryCache.failed[url] == true
-    LaunchedEffect(url) {
-        if (ImageMemoryCache.bitmaps[url] == null && ImageMemoryCache.failed[url] != true) {
+    LaunchedEffect(url, failed) {
+        if (ImageMemoryCache.bitmaps[url] == null && !failed) {
             try {
                 val bytes = api.imageBytes(url)
-                ImageMemoryCache.bitmaps[url] = bytes.decodeToImageBitmap()
+                ImageMemoryCache.put(url, bytes.decodeToImageBitmap())
             } catch (e: kotlin.coroutines.cancellation.CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -472,7 +480,10 @@ fun RemoteImage(url: String, api: Api, modifier: Modifier = Modifier, contentSca
     Box(modifier.clipToBounds().background(Yo.colors.surfaceAlt), contentAlignment = Alignment.Center) {
         when {
             cached != null -> Image(bitmap = cached, contentDescription = null, contentScale = contentScale, modifier = Modifier.fillMaxSize())
-            failed -> Text(t("圖片無法載入", "Image unavailable"), style = Yo.type.label, color = Yo.colors.textMuted)
+            failed -> Text(
+                t("圖片載入失敗，點一下重試", "Couldn't load — tap to retry"), style = Yo.type.label, color = Yo.colors.textMuted,
+                modifier = Modifier.clickable { ImageMemoryCache.failed.remove(url) }.padding(8.dp),
+            )
             else -> {}
         }
     }

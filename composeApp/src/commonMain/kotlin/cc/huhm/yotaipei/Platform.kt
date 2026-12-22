@@ -23,8 +23,8 @@ expect fun appVersionName(): String
 
 expect fun createKeyValueStore(): KeyValueStore
 
-/** 分享文字或連結（Android 分享面板、Web navigator.share 或複製） */
-expect fun shareText(text: String)
+/** 分享文字或連結；回傳 false = 沒有分享面板，已改成複製到剪貼簿 */
+expect fun shareText(text: String): Boolean
 
 /** 朗讀（語音導覽）；lang = "zh-TW" / "en-US" */
 expect fun speak(text: String, lang: String)
@@ -120,3 +120,10 @@ expect fun radioStop()
 expect fun radioLatencyMs(): Long?
 /** 目前播到的節目時間（HLS 的 PROGRAM-DATE-TIME，毫秒）；字幕用這個對齊最準 */
 expect fun radioProgramTimeMs(): Long?
+
+/** App 或分頁現在有沒有在畫面上（背景時停止輪詢，省電省流量） */
+@Composable
+expect fun rememberAppVisible(): androidx.compose.runtime.State<Boolean>
+
+/** 系統播放控制（通知、鎖定畫面）上顯示的頻道與節目名稱 */
+expect fun radioSetInfo(title: String, subtitle: String)

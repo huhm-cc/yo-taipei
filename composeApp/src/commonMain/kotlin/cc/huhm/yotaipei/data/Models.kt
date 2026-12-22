@@ -144,6 +144,14 @@ data class Place(
     val status: StallStatus? = null,
     val closed: Boolean = false,
     val checkedAt: Long? = null,
+    /** 營業中：今天幾點打烊；closingSoon = 一小時內 */
+    val openUntil: String? = null,
+    val closingSoon: Boolean = false,
+    /** 休息中：幾天後（0 = 今天）幾點開門 */
+    val opensInDays: Int? = null,
+    val opensAt: String? = null,
+    /** 週一到週日的營業時間；空字串 = 公休、null = 不知道 */
+    val week: List<String?>? = null,
 ) {
     fun infoText(key: String): String? = (info[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
 }
@@ -222,6 +230,8 @@ data class ThreadPost(
     val author: Author = Author(),
     val content: String = "",
     val hidden: Boolean = false,
+    /** 作者刪除了，但底下還有回覆，留一個空殼 */
+    val deleted: Boolean = false,
     val imageUrl: String? = null,
     val place: PlaceRef? = null,
     val placeText: String? = null,
@@ -491,7 +501,10 @@ data class LineWithStations(val id: String, val nameZh: String, val nameEn: Stri
 data class LinesResponse(val lines: List<LineWithStations> = emptyList())
 
 @Serializable
-data class StationBoard(val station: String = "", val board: List<TrainEta> = emptyList(), val lines: List<MetroLine> = emptyList(), val updatedAt: Long = 0)
+data class StationBoard(
+    val station: String = "", val board: List<TrainEta> = emptyList(), val lines: List<MetroLine> = emptyList(), val updatedAt: Long = 0,
+    val source: String = "tdx", val failed: Boolean = false, val messageZh: String? = null, val messageEn: String? = null,
+)
 
 @Serializable
 data class BusStop(
@@ -506,7 +519,28 @@ data class BusStop(
 )
 
 @Serializable
-data class BusEta(val route: String = "", val items: List<BusStop> = emptyList(), val messageZh: String? = null, val messageEn: String? = null, val source: String = "", val updatedAt: Long = 0)
+data class BusEta(
+    val route: String = "", val items: List<BusStop> = emptyList(), val messageZh: String? = null, val messageEn: String? = null, val source: String = "", val updatedAt: Long = 0,
+    val failed: Boolean = false, val cityZh: String? = null, val cityEn: String? = null, val headsigns: List<BusHeadsign> = emptyList(), val similar: List<String> = emptyList(),
+)
+
+@Serializable
+data class BusHeadsign(val direction: Int = 0, val zh: String = "", val en: String = "")
+
+@Serializable
+data class BusNearRoute(val route: String = "", val direction: Int = 0, val toZh: String = "", val toEn: String = "", val etaSec: Int? = null, val statusZh: String = "", val statusEn: String = "")
+
+@Serializable
+data class BusNearStop(val name: String = "", val nameEn: String = "", val lat: Double = 0.0, val lng: Double = 0.0, val distanceM: Int = 0, val routes: List<BusNearRoute> = emptyList())
+
+@Serializable
+data class BusNear(val stops: List<BusNearStop> = emptyList(), val source: String = "", val failed: Boolean = false, val updatedAt: Long = 0, val messageZh: String? = null, val messageEn: String? = null)
+
+@Serializable
+data class FirstLast(val line: String = "", val toZh: String = "", val toEn: String = "", val first: String = "", val last: String = "")
+
+@Serializable
+data class FirstLastList(val station: String = "", val items: List<FirstLast> = emptyList())
 
 @Serializable
 data class YouBikeStation(
@@ -523,7 +557,7 @@ data class YouBikeStation(
 )
 
 @Serializable
-data class YouBikeResponse(val items: List<YouBikeStation> = emptyList(), val source: String = "", val updatedAt: Long = 0)
+data class YouBikeResponse(val items: List<YouBikeStation> = emptyList(), val source: String = "", val failed: Boolean = false, val updatedAt: Long = 0)
 
 // ---------------- 打卡與旅程 ----------------
 @Serializable
@@ -563,6 +597,8 @@ data class PlanItem(
     val warnZh: String? = null,
     val warnEn: String? = null,
     val hoursUnknown: Boolean = false,
+    val lat: Double? = null,
+    val lng: Double? = null,
 )
 
 @Serializable
@@ -655,6 +691,7 @@ data class PushKey(val publicKey: String)
 data class AdminOverview(
     val accounts: Int = 0, val newAccounts: Int = 0, val banned: Int = 0, val threads: Int = 0, val newThreads: Int = 0,
     val hidden: Int = 0, val openReports: Int = 0, val pendingAds: Int = 0, val openTickets: Int = 0, val pushSubs: Int = 0,
+    val pendingEdits: Int = 0,
 )
 
 @Serializable
@@ -709,7 +746,36 @@ data class MailResult(val ok: Boolean = true, val mail: Boolean = false, val alr
 
 // ---------------- 附近商店／地圖連結 ----------------
 @Serializable
-data class NearbyShops(val items: List<Place> = emptyList(), val total: Int = 0, val radius: Int = 500, val fetched: Int = 0, val pending: Boolean = false, val updatedAt: Long = 0)
+data class NearbyShops(val items: List<Place> = emptyList(), val total: Int = 0, val radius: Int = 500, val more: Boolean = false, val pending: Boolean = false, val updatedAt: Long = 0)
+
+/** 地圖縮小時每一格的家數；count = 1 時 id 是那家店 */
+@Serializable
+data class ShopCluster(val lat: Double, val lng: Double, val count: Int = 1, val id: String? = null, val name: String? = null)
+
+@Serializable
+data class ShopClusters(val items: List<ShopCluster> = emptyList(), val total: Int = 0)
+
+/** 只存在這台裝置：最近看過的地點、常用地點 */
+@Serializable
+data class RecentPlace(val id: String, val name: String, val sub: String = "")
+
+@Serializable
+data class NamedSpot(val label: String, val name: String, val lat: Double, val lng: Double)
+
+@Serializable
+data class DeviceSession(val id: String, val device: String = "", val createdAt: Long = 0, val lastSeen: Long = 0, val current: Boolean = false)
+
+@Serializable
+data class DeviceSessionList(val items: List<DeviceSession> = emptyList())
+
+@Serializable
+data class EditResult(val ok: Boolean = true, val applied: Boolean = false)
+
+@Serializable
+data class PlaceEdit(val id: String, val placeId: String, val placeName: String = "", val field: String = "", val oldValue: String? = null, val value: String = "", val username: String = "", val createdAt: Long = 0)
+
+@Serializable
+data class PlaceEditList(val items: List<PlaceEdit> = emptyList())
 
 @Serializable
 data class LinkPlace(val place: Place, val matched: String = "")

@@ -27,13 +27,14 @@ private fun lsSet(key: String, value: String): Unit = js("{ try { window.localSt
 
 private fun lsRemove(key: String): Unit = js("{ try { window.localStorage.removeItem(key); } catch (e) { } }")
 
-private fun jsShare(text: String): Unit = js(
-    """{
+private fun jsShare(text: String): Boolean = js(
+    """(function (s) {
     try {
-        if (navigator.share) { navigator.share({ text: text }).catch(function () {}); }
-        else if (navigator.clipboard) { navigator.clipboard.writeText(text); }
+        if (navigator.share) { navigator.share({ text: s }).catch(function () {}); return true; }
+        if (navigator.clipboard) { navigator.clipboard.writeText(s); }
     } catch (e) { }
-}"""
+    return false;
+})(text)"""
 )
 
 private fun jsSpeak(text: String, lang: String): Unit = js(
@@ -125,9 +126,12 @@ private fun jsPickImage(maxSide: Int, square: Boolean, maxChars: Int, callback: 
 actual fun platformIsWeb(): Boolean = true
 
 actual fun defaultApiBase(): String {
-    val fromQuery = jsQueryParam("api")
-    if (!fromQuery.isNullOrBlank()) return fromQuery.trimEnd('/')
     val origin = jsOrigin()
+    // ?api= 只給本機開發用。正式網站不能讓網址指定 API，否則別人給的連結就能騙走登入資訊
+    if (origin.startsWith("http://localhost") || origin.startsWith("http://127.0.0.1")) {
+        val fromQuery = jsQueryParam("api")
+        if (!fromQuery.isNullOrBlank()) return fromQuery.trimEnd('/')
+    }
     return if (origin.startsWith("http")) origin else "https://yotaipei.pages.dev"
 }
 
@@ -139,7 +143,7 @@ actual fun appVersionName(): String = "web"
 
 actual fun startupParam(name: String): String? = jsQueryParam(name)?.takeIf { it.isNotBlank() }
 
-actual fun shareText(text: String) = jsShare(text)
+actual fun shareText(text: String): Boolean = jsShare(text)
 
 actual fun speak(text: String, lang: String) = jsSpeak(text, lang)
 
@@ -444,3 +448,32 @@ private fun jsRadioProgramTime(): Double = js(
 actual fun radioProgramTimeMs(): Long? = jsRadioProgramTime().let { if (it < 0) null else it.toLong() }
 
 actual fun radioLatencyMs(): Long? = jsRadioLatency().let { if (it < 0) null else it.toLong() }
+
+// ---------------- 分頁有沒有在前景 ----------------
+private fun jsWatchVisibility(cb: (Boolean) -> Unit): Unit = js(
+    "{ document.addEventListener('visibilitychange', function () { cb(document.visibilityState === 'visible'); }); }",
+)
+
+private val pageVisible = androidx.compose.runtime.mutableStateOf(true)
+private var visibilityHooked = false
+
+@Composable
+actual fun rememberAppVisible(): androidx.compose.runtime.State<Boolean> {
+    if (!visibilityHooked) {
+        visibilityHooked = true
+        jsWatchVisibility { pageVisible.value = it }
+    }
+    return pageVisible
+}
+
+private fun jsRadioInfo(title: String, subtitle: String): Unit = js(
+    """{
+    try {
+        if ('mediaSession' in navigator && window.MediaMetadata) {
+            navigator.mediaSession.metadata = new MediaMetadata({ title: title, artist: subtitle, album: 'UPop Radio', artwork: [{ src: '/icon-512.png', sizes: '512x512', type: 'image/png' }] });
+        }
+    } catch (e) { }
+}""",
+)
+
+actual fun radioSetInfo(title: String, subtitle: String) = jsRadioInfo(title, subtitle)

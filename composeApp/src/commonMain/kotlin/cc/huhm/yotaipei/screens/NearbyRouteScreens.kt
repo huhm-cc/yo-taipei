@@ -82,6 +82,8 @@ private val NEARBY_GROUPS = listOf(
 fun NearbyScreen(app: AppState) {
     val c = Yo.colors
     var grp by remember { mutableStateOf<String?>(null) }
+    var openOnly by remember { mutableStateOf(false) }
+    var recenter by remember { mutableStateOf(0) }
     var q by remember { mutableStateOf("") }
     var view by remember { mutableStateOf("list") }
     var searchResults by remember { mutableStateOf<List<Place>?>(null) }
@@ -104,6 +106,7 @@ fun NearbyScreen(app: AppState) {
         searchError = null
         try {
             searchResults = app.api.searchShops(s, loc?.first, loc?.second).items
+            app.session.searched(s)
         } catch (e: Throwable) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             searchError = app.errorText(e)
@@ -113,7 +116,7 @@ fun NearbyScreen(app: AppState) {
 
     val nearby = app.nearby
     val base: List<Place> = searchResults ?: nearby?.items.orEmpty()
-    val items = base.filter { grp == null || it.grp == grp }
+    val items = base.filter { (grp == null || it.grp == grp) && (!openOnly || it.openNow == true) }
 
     Column(Modifier.fillMaxSize()) {
         Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -126,7 +129,7 @@ fun NearbyScreen(app: AppState) {
                     else -> {
                         val sec = ((nowMillis() - nearby.updatedAt) / 1000).coerceAtLeast(0) + tick * 0
                         val ago = if (sec < 60) t("剛剛更新", "Just updated") else t("${sec / 60} 分鐘前更新", "Updated ${sec / 60} min ago")
-                        if (nearby.pending) t("正在收集這一帶的店家，幾分鐘後會自動補上 · 目前 ${nearby.total} 家", "Collecting shops around here · ${nearby.total} so far")
+                        if (nearby.pending) t("這一帶第一次有人來，正在收集店家，幾分鐘後會自動補上", "Collecting shops around here")
                         else t("半徑 ${nearby.radius} 公尺內 ${nearby.total} 家 · $ago · 每分鐘自動更新", "${nearby.total} within ${nearby.radius} m · $ago")
                     }
                 }
@@ -141,6 +144,7 @@ fun NearbyScreen(app: AppState) {
             }
         }
         ChipRow(Modifier.padding(bottom = 8.dp)) {
+            Chip(t("現在有開", "Open now"), openOnly, { openOnly = !openOnly })
             NEARBY_GROUPS.forEach { (id, n) -> Chip(t(n.first, n.second), grp == id, { grp = id }) }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -150,7 +154,8 @@ fun NearbyScreen(app: AppState) {
                 items.isEmpty() -> EmptyState(
                     if (searchResults != null) t("找不到這家店，可以試試貼上地圖連結", "Not found. Try pasting a map link")
                     else if (nearby?.pending == true) t("正在收集這一帶的店家，幾分鐘後會自動出現", "Collecting shops around here. Check back in a few minutes")
-                    else t("附近還沒有店家資料", "No shops found nearby yet"),
+                    else if (openOnly) t("附近沒有確定營業中的店", "Nothing confirmed open nearby")
+                    else t("這附近沒有店家", "No shops nearby"),
                 )
                 view == "map" -> {
                     val center = loc ?: items.first().let { (it.lat ?: 25.0478) to (it.lng ?: 121.517) }
@@ -158,7 +163,7 @@ fun NearbyScreen(app: AppState) {
                         app.api, center.first, center.second,
                         items.filter { it.lat != null && it.lng != null }.take(150).map { p -> MapMarker(p.id, p.lat!!, p.lng!!, p.name, onClick = { app.navigate(Route.PlaceDetail(p.id)) }, sub = p.address) },
                         Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                        zoom = 17, me = loc, onLocate = { app.tickNearby(force = true) },
+                        zoom = 17, me = loc, onLocate = { app.tickNearby(force = true); recenter++ }, recenter = recenter, cluster = true,
                     )
                 }
                 else -> LazyColumn(Modifier.fillMaxSize()) {
@@ -263,13 +268,21 @@ fun RoutePlanScreen(app: AppState, target: Route.Plan) {
             EndpointRow(t("出發", "From"), origin?.name ?: if (locFailed) t("還沒有位置，請選擇出發地", "Choose a starting point") else t("定位中…", "Locating…"), c.good)
             Row(Modifier.padding(start = 34.dp, top = 2.dp, bottom = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(t("換出發地", "Change"), style = Yo.type.small, color = c.accent, modifier = Modifier.clickable {
-                    app.dialog = { OriginPickerDialog(app) { p -> origin = Origin(p.name, p.lat!!, p.lng!!, false) } }
+                    app.dialog = { SpotPickerDialog(app, app.tr("選擇出發地", "Choose a starting point")) { n, la, ln -> origin = Origin(n, la, ln, false) } }
                 })
                 Text(t("用目前位置", "Use my location"), style = Yo.type.small, color = c.accent, modifier = Modifier.clickable {
                     app.requestLocation { r -> val live = app.liveLoc ?: r; if (live != null) origin = Origin(app.tr("目前位置", "My location"), live.first, live.second, true) else app.toast(app.tr("無法取得位置", "Location unavailable")) }
                 })
+                // 去程看完直接看回程
+                Text(t("對調", "Swap"), style = Yo.type.small, color = c.accent, modifier = Modifier.clickable {
+                    val o = origin; val d = dest
+                    if (o != null && d != null) { origin = Origin(d.first, d.second, d.third, false); dest = Triple(if (o.mine) app.tr("我的位置", "My location") else o.name, o.lat, o.lng) }
+                })
             }
             EndpointRow(t("抵達", "To"), dest?.first ?: destError ?: t("載入中…", "Loading…"), c.bad)
+            Text(t("換目的地", "Change"), style = Yo.type.small, color = c.accent, modifier = Modifier.padding(start = 34.dp).clickable {
+                app.dialog = { SpotPickerDialog(app, app.tr("選擇目的地", "Choose a destination")) { n, la, ln -> destError = null; dest = Triple(n, la, ln) } }
+            })
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Field(departAt, { departAt = it }, placeholder = t("出發時間（例 18:30，空白＝現在）", "Depart at (e.g. 18:30)"), modifier = Modifier.weight(1f))
@@ -315,32 +328,69 @@ private fun EndpointRow(label: String, value: String, dot: Color) {
     }
 }
 
+/** 選地點：常用地點（家、公司）、最近看過的、或搜尋；常用地點只存在這台裝置 */
 @Composable
-private fun OriginPickerDialog(app: AppState, onPick: (Place) -> Unit) {
+private fun SpotPickerDialog(app: AppState, title: String, onPick: (String, Double, Double) -> Unit) {
     val c = Yo.colors
     var q by remember { mutableStateOf("") }
     var results by remember { mutableStateOf<List<Place>>(emptyList()) }
     var busy by remember { mutableStateOf(false) }
+    // 正在設定哪一個常用地點（null = 一般選擇）
+    var saving by remember { mutableStateOf<String?>(null) }
+    val labels = listOf("home" to t("家", "Home"), "work" to t("公司", "Work"), "stay" to t("住宿", "Hotel"))
     LaunchedEffect(q) {
         if (q.isBlank()) { results = emptyList(); return@LaunchedEffect }
         delay(400)
         busy = true
-        results = runCatching { app.api.searchShops(q.trim(), app.lat, app.lng).items }.getOrDefault(emptyList()).filter { it.lat != null && it.lng != null }
+        results = (try { app.api.searchShops(q.trim(), app.lat, app.lng).items } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { emptyList<Place>() }).filter { it.lat != null && it.lng != null }
         busy = false
     }
-    DialogFrame(t("選擇出發地", "Choose a starting point"), onDismiss = { app.dialog = null }) {
+    DialogFrame(saving?.let { id -> t("把哪裡設成「${labels.first { it.first == id }.second}」？", "Set ${labels.first { it.first == id }.second}") } ?: title, onDismiss = { app.dialog = null }) {
+        if (saving == null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                labels.forEach { (id, name) ->
+                    val s = app.session.spots.firstOrNull { it.label == id }
+                    Chip(if (s != null) name else "+ $name", false, { if (s != null) { app.dialog = null; onPick(s.name, s.lat, s.lng) } else saving = id })
+                }
+            }
+            app.session.spots.forEach { s ->
+                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${labels.firstOrNull { it.first == s.label }?.second ?: s.label}：${s.name}", style = Yo.type.label, color = c.textMuted, modifier = Modifier.weight(1f), maxLines = 1)
+                    Text(t("更換", "Change"), style = Yo.type.label, color = c.accent, modifier = Modifier.clickable { saving = s.label }.padding(4.dp))
+                    Text(t("移除", "Remove"), style = Yo.type.label, color = c.textMuted, modifier = Modifier.clickable { app.session.saveSpot(s.label, null) }.padding(4.dp))
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
         Field(q, { q = it }, placeholder = t("輸入地點或店名，例如：台北車站", "Place or shop name"), leading = Icons.Outlined.Search, modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
         if (busy) Text(t("搜尋中…", "Searching…"), style = Yo.type.small, color = c.textMuted)
-        Column(Modifier.heightIn(max = 320.dp).fillMaxWidth()) {
+        Column(Modifier.heightIn(max = 300.dp).fillMaxWidth()) {
             LazyColumn {
                 items(results.take(20), key = { it.id }) { p ->
-                    Column(Modifier.fillMaxWidth().clickable { app.dialog = null; onPick(p) }.padding(vertical = 8.dp)) {
+                    Column(Modifier.fillMaxWidth().clickable {
+                        val la = p.lat; val ln = p.lng
+                        if (la != null && ln != null) {
+                            val id = saving
+                            if (id != null) { app.session.saveSpot(id, cc.huhm.yotaipei.data.NamedSpot(id, p.name, la, ln)); saving = null; q = "" } else { app.dialog = null; onPick(p.name, la, ln) }
+                        }
+                    }.padding(vertical = 8.dp)) {
                         Text(p.name, style = Yo.type.bodyStrong, color = c.text)
                         p.address?.let { Text(it, style = Yo.type.small, color = c.textMuted, maxLines = 1) }
                     }
                     Hairline()
                 }
+            }
+        }
+        if (saving != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val here = app.liveLoc ?: app.currentLocation()
+                if (here != null) SecondaryButton(t("用現在的位置", "Use where I am"), {
+                    val id = saving
+                    if (id != null) app.session.saveSpot(id, cc.huhm.yotaipei.data.NamedSpot(id, labels.first { it.first == id }.second, here.first, here.second))
+                    saving = null
+                })
+                SecondaryButton(t("返回", "Back"), { saving = null })
             }
         }
     }
@@ -425,9 +475,8 @@ private fun RouteMap(app: AppState, plan: RoutePlan, r: TransitRoute) {
     }
     val lat = (pts.minOf { it.first } + pts.maxOf { it.first }) / 2
     val lng = (pts.minOf { it.second } + pts.maxOf { it.second }) / 2
-    val span = maxOf(pts.maxOf { it.first } - pts.minOf { it.first }, pts.maxOf { it.second } - pts.minOf { it.second })
-    val zoom = when { span > 0.12 -> 12; span > 0.06 -> 13; span > 0.03 -> 14; span > 0.012 -> 15; else -> 16 }
-    PixelMap(app.api, lat, lng, markers, Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(240.dp), zoom = zoom, track = pts)
+    val zoom = zoomFor(maxOf(pts.maxOf { it.first } - pts.minOf { it.first }, pts.maxOf { it.second } - pts.minOf { it.second }))
+    PixelMap(app.api, lat, lng, markers, Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(240.dp), zoom = zoom, track = pts, me = app.liveLoc)
 }
 
 @Composable

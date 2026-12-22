@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.Text
@@ -46,6 +48,7 @@ import cc.huhm.yotaipei.ui.EmptyState
 import cc.huhm.yotaipei.ui.ErrorState
 import cc.huhm.yotaipei.ui.Field
 import cc.huhm.yotaipei.ui.Hairline
+import cc.huhm.yotaipei.ui.ListRow
 import cc.huhm.yotaipei.ui.Loading
 import cc.huhm.yotaipei.ui.PixelSmall
 import cc.huhm.yotaipei.ui.PrimaryButton
@@ -165,66 +168,180 @@ private fun TextActionRow(label: String, onClick: () -> Unit) {
 // ======================================================================
 //  像素地圖：附近的店家景點（/map）
 // ======================================================================
+
+private val MAP_GROUPS = listOf(
+    null to ("全部" to "All"), "food" to ("美食" to "Food"), "shop" to ("購物" to "Shopping"),
+    "service" to ("生活服務" to "Services"), "sight" to ("景點" to "Sights"), "stay" to ("住宿" to "Stay"),
+)
+
+/** 地圖：縮小時每一區顯示家數，放大後顯示每一家；點圖釘在下面出現店家卡片 */
 @Composable
 fun MapScreen(app: AppState) {
     val c = Yo.colors
+    val l = cc.huhm.yotaipei.lang()
     val me = app.liveLoc ?: app.currentLocation()
-    // 起始中心：目前位置，沒有就台北車站；之後使用者自己拖曳，地圖不會被拉回來
-    var start by remember { mutableStateOf(me ?: (25.0478 to 121.5170)) }
-    var hadMe by remember { mutableStateOf(me != null) }
+    // 起始中心：上次離開時的位置 → 目前位置 → 台北車站；之後使用者自己拖曳，地圖不會被拉回來
+    val last = remember { app.mapView }
+    var start by remember { mutableStateOf(last?.let { it.lat to it.lng } ?: me ?: (25.0478 to 121.5170)) }
+    var hadMe by remember { mutableStateOf(me != null || last != null) }
     var recenter by remember { mutableStateOf(0) }
-    var view by remember { mutableStateOf(Triple(start.first, start.second, 900)) }
+    var view by remember { mutableStateOf<cc.huhm.yotaipei.ui.MapViewport?>(null) }
     var grp by remember { mutableStateOf<String?>(null) }
-    var data by remember { mutableStateOf<cc.huhm.yotaipei.data.NearbyShops?>(null) }
+    var openOnly by remember { mutableStateOf(false) }
+    var shops by remember { mutableStateOf<List<cc.huhm.yotaipei.data.Place>>(emptyList()) }
+    var clusters by remember { mutableStateOf<List<cc.huhm.yotaipei.data.ShopCluster>?>(null) }
+    var total by remember { mutableStateOf(0) }
+    var pending by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var picked by remember { mutableStateOf<cc.huhm.yotaipei.data.Place?>(null) }
+    var pickedId by remember { mutableStateOf<String?>(null) }
+    var stack by remember { mutableStateOf<List<cc.huhm.yotaipei.ui.MapMarker>>(emptyList()) }
+    var q by remember { mutableStateOf("") }
+    var found by remember { mutableStateOf<List<cc.huhm.yotaipei.data.Place>?>(null) }
+
     LaunchedEffect(Unit) { if (me == null) app.tickNearby(force = true) }
     // 第一次拿到定位時移到自己的位置
     LaunchedEffect(me) {
         if (me != null && !hadMe) { hadMe = true; start = me; recenter++ }
     }
-    LaunchedEffect(view, grp) {
+    LaunchedEffect(view, grp, openOnly) {
+        val v = view ?: return@LaunchedEffect
+        app.mapView = v
         loading = true
+        error = null
         try {
-            data = app.api.nearbyShops(view.first, view.second, view.third.coerceIn(200, 4000), grp, limit = 400)
-        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { }
+            if (v.zoom >= 16.6f || openOnly) {
+                val r = app.api.nearbyShops(v.lat, v.lng, v.radiusM.coerceIn(150, 4000), grp, limit = 500, open = openOnly, lite = true)
+                shops = r.items; clusters = null; total = r.total; pending = r.pending
+            } else {
+                val r = app.api.shopClusters(v.south, v.west, v.north, v.east, kotlin.math.round(v.zoom).toInt(), grp)
+                clusters = r.items; shops = emptyList(); total = r.total; pending = false
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { error = app.errorText(e) }
         loading = false
     }
-    Column(Modifier.fillMaxSize()) {
-        ChipRow(Modifier.padding(vertical = 8.dp)) {
-            Chip(t("全部", "All"), grp == null, { grp = null })
-            Chip(t("美食", "Food"), grp == "food", { grp = "food" })
-            Chip(t("購物", "Shopping"), grp == "shop", { grp = "shop" })
-            Chip(t("生活服務", "Services"), grp == "service", { grp = "service" })
-            Chip(t("景點", "Sights"), grp == "sight", { grp = "sight" })
-            Chip(t("住宿", "Stay"), grp == "stay", { grp = "stay" })
+    LaunchedEffect(q) {
+        val s = q.trim()
+        if (s.isEmpty()) { found = null; return@LaunchedEffect }
+        kotlinx.coroutines.delay(400)
+        try {
+            found = app.api.searchShops(s, view?.lat ?: start.first, view?.lng ?: start.second).items.filter { it.lat != null && it.lng != null }.take(20)
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { app.toast(app.errorText(e)) }
+    }
+    // 只有一家的格子只帶了編號：點了再抓店家資料
+    LaunchedEffect(pickedId) {
+        val id = pickedId
+        if (id == null) { picked = null; return@LaunchedEffect }
+        if (picked?.id == id) return@LaunchedEffect
+        picked = shops.firstOrNull { it.id == id }
+        if (picked == null) {
+            try { picked = app.api.place(id, me?.first, me?.second).place } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Throwable) { pickedId = null; app.toast(app.errorText(e)) }
         }
-        val items = data?.items.orEmpty().filter { it.lat != null && it.lng != null }
-        Box(Modifier.weight(1f).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 16.dp)) {
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        cc.huhm.yotaipei.ui.Field(
+            q, { q = it }, placeholder = t("在地圖上找店家或地點", "Find a place on the map"), leading = androidx.compose.material.icons.Icons.Outlined.Search,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).fillMaxWidth(),
+        )
+        ChipRow(Modifier.padding(vertical = 8.dp)) {
+            Chip(t("現在有開", "Open now"), openOnly, { openOnly = !openOnly })
+            MAP_GROUPS.forEach { (id, n) -> Chip(t(n.first, n.second), grp == id, { grp = id }) }
+        }
+        val markers = remember(shops, clusters, picked) {
+            val base = clusters?.map { k -> cc.huhm.yotaipei.ui.MapMarker(k.id ?: "g${k.lat},${k.lng}", k.lat, k.lng, k.name ?: "", count = k.count) }
+                ?: shops.filter { it.lat != null && it.lng != null }.map { p -> cc.huhm.yotaipei.ui.MapMarker(p.id, p.lat!!, p.lng!!, p.name, sub = p.address) }
+            val sel = picked
+            // 從搜尋選的店可能不在這批資料裡，補上去才看得到圖釘
+            if (sel?.lat != null && sel.lng != null && base.none { it.id == sel.id }) base + cc.huhm.yotaipei.ui.MapMarker(sel.id, sel.lat, sel.lng, sel.name, sub = sel.address) else base
+        }
+        Box(Modifier.weight(1f).fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 12.dp)) {
             cc.huhm.yotaipei.ui.PixelMap(
-                app.api, start.first, start.second,
-                items.map { p -> cc.huhm.yotaipei.ui.MapMarker(p.id, p.lat!!, p.lng!!, p.name, onClick = { app.navigate(Route.PlaceDetail(p.id)) }, sub = p.address ?: t("地址查詢中，點進去看", "Address loading — open for details")) },
+                app.api, start.first, start.second, markers,
                 Modifier.fillMaxSize(),
-                zoom = 17,
+                zoom = last?.zoom?.let { kotlin.math.round(it).toInt() } ?: 17,
                 me = me,
                 onLocate = {
                     val m = app.liveLoc ?: app.currentLocation()
                     if (m != null) { start = m; recenter++ } else app.tickNearby(force = true)
                 },
-                onViewport = { la, ln, _, r -> view = Triple(la, ln, r) },
+                onViewport = { view = it },
                 recenter = recenter,
+                cluster = true,
+                selectedId = pickedId,
+                onSelect = { m -> pickedId = m?.id; stack = emptyList() },
+                onStack = { stack = it; pickedId = null },
             )
-            val d = data
             Text(
                 when {
-                    loading -> t("載入中…", "Loading…")
-                    d == null -> ""
-                    d.pending && d.total == 0 -> t("這一帶的店家收集中，幾分鐘後再來看", "Collecting shops here")
-                    d.total > items.size -> t("顯示最近的 ${items.size} 家（共 ${d.total} 家，放大看更多）", "Showing ${items.size} of ${d.total}")
-                    else -> t("這個範圍有 ${d.total} 家", "${d.total} places here")
+                    error != null -> error ?: ""
+                    loading && total == 0 -> t("載入中…", "Loading…")
+                    pending -> t("這一帶第一次有人來，正在收集店家，幾分鐘後就會出現", "Collecting shops here — check back in a few minutes")
+                    total == 0 && view != null -> if (openOnly) t("這個範圍沒有確定營業中的店", "Nothing confirmed open here") else t("這個範圍沒有店家", "No places here")
+                    openOnly -> t("這個範圍 $total 家營業中", "$total open here")
+                    else -> t("這個範圍有 $total 家", "$total places here")
                 },
-                style = Yo.type.small, color = c.textSecondary,
+                style = Yo.type.small, color = if (error != null) c.bad else c.textSecondary,
                 modifier = Modifier.align(Alignment.TopStart).padding(8.dp).background(c.surface.copy(alpha = 0.9f)).padding(horizontal = 6.dp, vertical = 2.dp),
             )
+            // 搜尋結果
+            val res = found
+            if (res != null) {
+                Column(
+                    Modifier.align(Alignment.TopCenter).fillMaxWidth().heightIn(max = 320.dp).clip(cc.huhm.yotaipei.ui.PixelCard).background(c.surface)
+                        .border(2.dp, c.ink, cc.huhm.yotaipei.ui.PixelCard).verticalScroll(rememberScrollState()),
+                ) {
+                    if (res.isEmpty()) Text(t("找不到「${q.trim()}」", "Nothing found"), style = Yo.type.small, color = c.textMuted, modifier = Modifier.padding(16.dp))
+                    res.forEach { p ->
+                        ListRow(p.name, subtitle = listOfNotNull(cc.huhm.yotaipei.distanceText(p.distanceM, l), p.address).joinToString(" · "), onClick = {
+                            app.session.searched(q)
+                            q = ""; found = null
+                            picked = p; pickedId = p.id
+                            start = p.lat!! to p.lng!!; recenter++
+                        })
+                        Hairline(Modifier.padding(start = 16.dp))
+                    }
+                }
+            }
+            // 店家卡片
+            val p = picked
+            if (p != null && pickedId != null) {
+                YoCard(Modifier.align(Alignment.BottomCenter).padding(8.dp).fillMaxWidth(), padding = 12.dp) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(placeName(p), style = Yo.type.bodyStrong, color = c.text, maxLines = 2)
+                            Text(
+                                listOfNotNull(p.typeLabel.takeIf { it.isNotBlank() }, cc.huhm.yotaipei.distanceText(p.distanceM, l)).joinToString(" · "),
+                                style = Yo.type.small, color = c.textMuted, maxLines = 1,
+                            )
+                            if (p.openNow != null) Text(openText(p, l), style = Yo.type.small, color = openColor(p))
+                            p.address?.let { Text(it, style = Yo.type.small, color = c.textSecondary, maxLines = 2) }
+                        }
+                        cc.huhm.yotaipei.ui.IconAction(androidx.compose.material.icons.Icons.Outlined.Close, t("關閉", "Close"), { pickedId = null })
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        cc.huhm.yotaipei.ui.PrimaryButton(t("看詳細", "Details"), { app.navigate(Route.PlaceDetail(p.id)) }, Modifier.weight(1f))
+                        cc.huhm.yotaipei.ui.SecondaryButton(t("怎麼去", "Directions"), { app.navigate(Route.Plan(p.id, p.name, p.lat, p.lng)) }, Modifier.weight(1f))
+                    }
+                }
+            } else if (stack.isNotEmpty()) {
+                // 同一棟樓好幾家：列出來選
+                Column(
+                    Modifier.align(Alignment.BottomCenter).padding(8.dp).fillMaxWidth().heightIn(max = 260.dp).clip(cc.huhm.yotaipei.ui.PixelCard).background(c.surface)
+                        .border(2.dp, c.ink, cc.huhm.yotaipei.ui.PixelCard).verticalScroll(rememberScrollState()),
+                ) {
+                    Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(t("這裡有 ${stack.size} 家", "${stack.size} places here"), style = Yo.type.bodyStrong, color = c.text, modifier = Modifier.weight(1f))
+                        cc.huhm.yotaipei.ui.IconAction(androidx.compose.material.icons.Icons.Outlined.Close, t("關閉", "Close"), { stack = emptyList() })
+                    }
+                    stack.forEach { m ->
+                        ListRow(m.label, subtitle = m.sub, onClick = { app.navigate(Route.PlaceDetail(m.id)) })
+                        Hairline(Modifier.padding(start = 16.dp))
+                    }
+                }
+            }
         }
     }
 }

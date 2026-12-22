@@ -8,6 +8,7 @@ import cc.huhm.yotaipei.Lang
 import cc.huhm.yotaipei.defaultApiBase
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 
 /** 本機記住的其他帳號（切換帳號用） */
@@ -20,7 +21,8 @@ class Session(private val store: KeyValueStore) {
         private set
     var lang by mutableStateOf(if (store.get(KEY_LANG) == "en") Lang.EN else Lang.ZH)
         private set
-    var dark by mutableStateOf(store.get(KEY_DARK) == "1")
+    /** system（跟著手機或電腦）／light／dark；以前選過深色或淺色的照舊 */
+    var theme by mutableStateOf(store.get(KEY_THEME) ?: when (store.get(KEY_DARK)) { "1" -> "dark"; "0" -> "light"; else -> "system" })
         private set
     var lastLat by mutableStateOf(store.get(KEY_LAT)?.toDoubleOrNull())
         private set
@@ -60,9 +62,47 @@ class Session(private val store: KeyValueStore) {
         store.put(KEY_LANG, value.code)
     }
 
-    fun updateDark(value: Boolean) {
-        dark = value
-        store.put(KEY_DARK, if (value) "1" else "0")
+    fun updateTheme(value: String) {
+        theme = value
+        store.put(KEY_THEME, value)
+    }
+
+    // ---------------- 只存在這台裝置：最近看過、最近搜尋、常用地點 ----------------
+    var recentPlaces by mutableStateOf(load("recent_places", ListSerializer(RecentPlace.serializer())))
+        private set
+    var recentSearches by mutableStateOf(load("recent_searches", ListSerializer(String.serializer())))
+        private set
+    var spots by mutableStateOf(load("spots", ListSerializer(NamedSpot.serializer())))
+        private set
+
+    private fun <T> load(key: String, s: kotlinx.serialization.KSerializer<List<T>>): List<T> =
+        runCatching { savedJson.decodeFromString(s, store.get("x.$key") ?: "[]") }.getOrDefault(emptyList())
+
+    fun visited(p: RecentPlace) {
+        if (recentPlaces.firstOrNull() == p) return
+        recentPlaces = (listOf(p) + recentPlaces.filter { it.id != p.id }).take(20)
+        put("recent_places", savedJson.encodeToString(ListSerializer(RecentPlace.serializer()), recentPlaces))
+    }
+
+    fun searched(q: String) {
+        val s = q.trim()
+        if (s.length < 2) return
+        // 「鼎」「鼎泰」「鼎泰豐」只留最後打完的那個
+        recentSearches = (listOf(s) + recentSearches.filter { it != s && !s.startsWith(it) }).take(8)
+        put("recent_searches", savedJson.encodeToString(ListSerializer(String.serializer()), recentSearches))
+    }
+
+    fun clearRecents() {
+        recentPlaces = emptyList()
+        recentSearches = emptyList()
+        store.remove("x.recent_places")
+        store.remove("x.recent_searches")
+    }
+
+    /** 家、公司等常用地點；spot = null 代表刪除 */
+    fun saveSpot(label: String, spot: NamedSpot?) {
+        spots = spots.filter { it.label != label } + listOfNotNull(spot)
+        put("spots", savedJson.encodeToString(ListSerializer(NamedSpot.serializer()), spots))
     }
 
     fun updateLocation(lat: Double, lng: Double) {
@@ -80,6 +120,7 @@ class Session(private val store: KeyValueStore) {
         const val KEY_ACCOUNT = "account_json"
         const val KEY_LANG = "lang"
         const val KEY_DARK = "dark"
+        const val KEY_THEME = "theme"
         const val KEY_LAT = "last_lat"
         const val KEY_LNG = "last_lng"
         const val KEY_SAVED = "saved_accounts"

@@ -1,5 +1,6 @@
 package cc.huhm.yotaipei.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.VolumeUp
 import androidx.compose.material.icons.outlined.Directions
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Favorite
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Language
@@ -43,7 +45,6 @@ import cc.huhm.yotaipei.lang
 import cc.huhm.yotaipei.openExternalUrl
 import cc.huhm.yotaipei.pick
 import cc.huhm.yotaipei.relativeTime
-import cc.huhm.yotaipei.shareText
 import cc.huhm.yotaipei.speak
 import cc.huhm.yotaipei.stopSpeaking
 import cc.huhm.yotaipei.t
@@ -76,6 +77,9 @@ fun PlaceDetailScreen(app: AppState, id: String) {
         val l = lang()
         val fav = favorite ?: d.favorite
         val rep = reports ?: d.reports
+        androidx.compose.runtime.LaunchedEffect(p.id) {
+            app.session.visited(cc.huhm.yotaipei.data.RecentPlace(p.id, p.name, listOfNotNull(p.typeLabel.takeIf { it.isNotBlank() }, p.address).joinToString(" · ").take(60)))
+        }
         ScrollPage {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                 if (p.closed) {
@@ -92,17 +96,12 @@ fun PlaceDetailScreen(app: AppState, id: String) {
                 Text(meta, style = Yo.type.small, color = c.textSecondary)
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    val openToday = rep.openToday
-                    val open = if (openToday == false) false else p.openNow
-                    StatusDot(open)
+                    val shut = rep.openToday == false
+                    StatusDot(if (shut) false else p.openNow)
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        when (open) {
-                            true -> t("營業中", "Open now")
-                            false -> if (openToday == false) t("今天有人回報沒開", "Reported closed today") else t("目前休息", "Closed now")
-                            null -> t("營業時間未知", "Hours unknown")
-                        },
-                        style = Yo.type.small, color = if (open == true) c.good else c.textSecondary,
+                        if (shut) t("今天有人回報沒開", "Reported closed today") else openText(p, l),
+                        style = Yo.type.small, color = if (shut) c.warn else openColor(p),
                     )
                 }
             }
@@ -118,7 +117,9 @@ fun PlaceDetailScreen(app: AppState, id: String) {
                 }, icon = Icons.Outlined.Place)
                 if (p.lat != null && p.lng != null) PrimaryButton(t("規劃", "Directions"), { app.navigate(Route.Plan(p.id, p.name, p.lat, p.lng)) }, icon = Icons.Outlined.Directions)
                 SecondaryButton(t("地圖", "Map"), { openMap(p.lat, p.lng, p.name + " " + (p.address ?: "")) }, icon = Icons.Outlined.Map)
-                SecondaryButton(t("分享", "Share"), { shareText("${p.name}\n${p.address ?: ""}\n${mapUrl(p.lat, p.lng, p.name + " " + (p.address ?: ""))}") }, icon = Icons.Outlined.Share)
+                SecondaryButton(t("分享", "Share"), {
+                    app.share(listOfNotNull(p.name, p.address, "https://yotp.huhm.cc" + cc.huhm.yotaipei.Routes.pathOf(app.tab, Route.PlaceDetail(p.id))).joinToString("\n"))
+                }, icon = Icons.Outlined.Share)
             }
             val plat = p.lat
             val plng = p.lng
@@ -145,7 +146,7 @@ fun PlaceDetailScreen(app: AppState, id: String) {
             }
             YoCard(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
                 p.address?.let { KeyValue(t("地址", "Address"), if (l == Lang.EN) p.infoText("addressEn") ?: it else it) }
-                p.hours?.let { KeyValue(t("營業時間", "Hours"), if (l == Lang.EN) p.infoText("hoursEn") ?: it else it) }
+                if (p.week != null) WeekHours(p) else p.hours?.let { KeyValue(t("營業時間", "Hours"), if (l == Lang.EN) p.infoText("hoursEn") ?: it else it) }
                 val transport = if (l == Lang.EN) p.infoText("transportEn") else p.infoText("transportZh")
                 if (transport != null) KeyValue(t("交通", "Getting there"), transport)
                 p.phone?.let { KeyValue(t("電話", "Phone"), it) }
@@ -162,9 +163,10 @@ fun PlaceDetailScreen(app: AppState, id: String) {
                     }
                 }
             }
-            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 p.phone?.let { phone -> SecondaryButton(t("撥打", "Call"), { openExternalUrl(telUrl(phone)) }, icon = Icons.Outlined.Phone) }
                 p.website?.let { url -> SecondaryButton(t("網站", "Website"), { openExternalUrl(url) }, icon = Icons.Outlined.Language) }
+                SecondaryButton(t("資料有誤", "Fix info"), { app.dialog = { SuggestEditDialog(app, p) } }, icon = Icons.Outlined.Edit)
             }
             if (p.tags.isNotEmpty()) {
                 FlowRow(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -176,7 +178,7 @@ fun PlaceDetailScreen(app: AppState, id: String) {
                 SectionHeader(t("大家怎麼說", "What people say"))
                 Column {
                     d.threads.forEach { th ->
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                        Column(Modifier.fillMaxWidth().clickable { app.navigate(Route.ThreadDetail(th.id)) }.padding(horizontal = 16.dp, vertical = 8.dp)) {
                             Text("${th.displayName} · ${relativeTime(th.createdAt, l)}", style = Yo.type.label, color = c.textMuted)
                             Text(th.content, style = Yo.type.body, color = c.text)
                         }
@@ -185,7 +187,7 @@ fun PlaceDetailScreen(app: AppState, id: String) {
                 }
             }
             Row(Modifier.padding(horizontal = 16.dp)) {
-                PrimaryButton(t("在這裡發串文", "Post about this place"), { app.navigate(Route.Compose(preview = "@place:" + p.name)) }, Modifier.fillMaxWidth())
+                PrimaryButton(t("在這裡發串文", "Post about this place"), { app.navigate(Route.Compose(preview = "@place:" + p.name, placeId = p.id)) }, Modifier.fillMaxWidth())
             }
             Text(
                 t("資料來源：", "Source: ") + when (p.source) {
@@ -194,10 +196,71 @@ fun PlaceDetailScreen(app: AppState, id: String) {
                     "community" -> t("使用者新增", "Added by users")
                     "link" -> t("使用者分享的地圖連結", "Shared map link")
                     else -> t("遊台北編輯整理", "YoTaipei editors")
-                } + (p.checkedAt?.let { t(" · 最後確認 ", " · Last checked ") + cc.huhm.yotaipei.dateText(it) } ?: ""),
+                } + (p.checkedAt?.let { t(" · 資料日期 ", " · Data as of ") + cc.huhm.yotaipei.dateText(it) } ?: ""),
                 style = Yo.type.label, color = c.textMuted, modifier = Modifier.padding(horizontal = 16.dp),
             )
         }
+    }
+}
+
+/** 一週的營業時間，今天的那一行加粗；預設只顯示今天，點一下展開 */
+@Composable
+private fun WeekHours(p: cc.huhm.yotaipei.data.Place) {
+    val c = Yo.colors
+    val l = lang()
+    var open by remember(p.id) { mutableStateOf(false) }
+    val week = p.week ?: return
+    // week 從週一開始；weekday 0 = 週日
+    val today = (cc.huhm.yotaipei.taipeiTime(cc.huhm.yotaipei.nowMillis()).weekday + 6) % 7
+    val names = if (l == Lang.EN) listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun") else listOf("週一", "週二", "週三", "週四", "週五", "週六", "週日")
+    Row(Modifier.fillMaxWidth().clickable { open = !open }.padding(vertical = 4.dp)) {
+        Text(t("營業時間", "Hours"), style = Yo.type.small, color = c.textMuted, modifier = Modifier.width(88.dp))
+        Column(Modifier.weight(1f)) {
+            for (i in 0..6) {
+                if (!open && i != today) continue
+                val h = week.getOrNull(i)
+                Text(
+                    names[i] + "  " + when { h == null -> t("沒有資料", "No data"); h.isEmpty() -> t("公休", "Closed"); h == "24h" -> t("24 小時", "24 hours"); else -> h },
+                    style = if (i == today) Yo.type.bodyStrong else Yo.type.small, color = if (i == today) c.text else c.textSecondary,
+                )
+            }
+            Text(if (open) t("收起", "Show less") else t("看一整週", "Show all week"), style = Yo.type.label, color = c.accent)
+            // 原文有特別說明（最後入場、各店不同…）時一起顯示
+            val raw = if (l == Lang.EN) p.infoText("hoursEn") ?: p.hours else p.hours
+            if (open && raw != null && raw.any { it in '\u4e00'..'\u9fa5' }) Text(raw, style = Yo.type.label, color = c.textMuted)
+        }
+    }
+}
+
+private val EDIT_FIELDS = listOf(
+    "hours" to ("營業時間" to "Hours"), "address" to ("地址" to "Address"), "phone" to ("電話" to "Phone"), "name" to ("店名" to "Name"), "website" to ("網站" to "Website"),
+)
+
+@Composable
+private fun SuggestEditDialog(app: AppState, p: cc.huhm.yotaipei.data.Place) {
+    val c = Yo.colors
+    val l = lang()
+    fun current(f: String) = when (f) { "hours" -> p.hours; "address" -> p.address; "phone" -> p.phone; "name" -> p.name; else -> p.website }.orEmpty()
+    var field by remember { mutableStateOf("hours") }
+    var value by remember { mutableStateOf(current("hours")) }
+    var busy by remember { mutableStateOf(false) }
+    DialogFrame(t("哪裡寫錯了？", "What's wrong?"), { app.dialog = null }) {
+        cc.huhm.yotaipei.ui.ChipRow { EDIT_FIELDS.forEach { (id, n) -> Chip(l.pick(n.first, n.second), field == id, { field = id; value = current(id) }) } }
+        Spacer(Modifier.height(12.dp))
+        Field(value, { value = it.take(200) }, null, when (field) { "hours" -> "10:00-22:00（週一休）"; "website" -> "https://"; else -> "" }, singleLine = false, minLines = 2)
+        Spacer(Modifier.height(4.dp))
+        Text(t("改成正確的內容再送出，官方確認後就會更新。店不在了請用下面的「這家店不在了」。", "Edit it to the correct info. We'll update it after a quick review."), style = Yo.type.label, color = c.textMuted)
+        Spacer(Modifier.height(12.dp))
+        PrimaryButton(t("送出", "Send"), {
+            busy = true
+            app.act {
+                try {
+                    val r = app.api.suggestEdit(p.id, field, value.trim())
+                    app.dialog = null
+                    app.toast(if (r.applied) app.tr("已更新", "Updated") else app.tr("謝謝！確認後就會更新", "Thanks! We'll review it"))
+                } finally { busy = false }
+            }
+        }, Modifier.fillMaxWidth(), enabled = value.isNotBlank() && value.trim() != current(field).trim(), loading = busy)
     }
 }
 

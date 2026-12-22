@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -208,7 +209,7 @@ fun SettingsScreen(app: AppState) {
             app.act { app.api.updateMe(null, null, l.code) }
         }, Modifier.padding(horizontal = 16.dp).fillMaxWidth())
         SectionHeader(t("外觀", "Appearance"))
-        Segmented(listOf("light" to t("淺色", "Light"), "dark" to t("深色", "Dark")), if (app.session.dark) "dark" else "light", { app.session.updateDark(it == "dark") }, Modifier.padding(horizontal = 16.dp).fillMaxWidth())
+        Segmented(listOf("system" to t("跟著系統", "System"), "light" to t("淺色", "Light"), "dark" to t("深色", "Dark")), app.session.theme, { app.session.updateTheme(it) }, Modifier.padding(horizontal = 16.dp).fillMaxWidth())
         SectionHeader(t("帳號", "Account"))
         Column {
             ListRow(
@@ -248,6 +249,12 @@ fun SettingsScreen(app: AppState) {
                 )
                 Hairline(Modifier.padding(start = 16.dp))
             }
+            ListRow(t("登入中的裝置", "Signed-in devices"), subtitle = t("看看有誰登入，可以遠端登出", "See where you're signed in"), onClick = { app.dialog = { DevicesDialog(app) } })
+            Hairline(Modifier.padding(start = 16.dp))
+            if (app.session.recentPlaces.isNotEmpty() || app.session.recentSearches.isNotEmpty()) {
+                ListRow(t("清除最近看過與搜尋", "Clear recent places & searches"), subtitle = t("只存在這台裝置", "Stored on this device only"), onClick = { app.session.clearRecents(); app.toast(app.tr("已清除", "Cleared")) })
+                Hairline(Modifier.padding(start = 16.dp))
+            }
             ListRow(t("切換帳號", "Switch account"), subtitle = t("目前：@${app.account?.username ?: ""}", "Now: @${app.account?.username ?: ""}"), onClick = { app.dialog = { AccountSwitcherDialog(app) } })
             Hairline(Modifier.padding(start = 16.dp))
             ListRow(t("登出", "Sign out"), onClick = { app.signOut() })
@@ -259,6 +266,39 @@ fun SettingsScreen(app: AppState) {
             Text(t("會永久刪除你的帳號、串文、打卡、收藏與其他資料", "Permanently deletes your account, threads, check-ins, saved places and other data"), style = Yo.type.small, color = c.textMuted)
         }
         Text(t("版本 ", "Version ") + appVersionName(), style = Yo.type.label, color = c.textMuted, modifier = Modifier.padding(horizontal = 16.dp))
+    }
+}
+
+/** 登入中的裝置：看到不認得的可以單獨登出，或一次登出其他全部 */
+@Composable
+private fun DevicesDialog(app: AppState) {
+    val c = Yo.colors
+    var version by remember { mutableStateOf(0) }
+    val h = rememberLoad(app, "devices", version) { app.api.sessions() }
+    DialogFrame(t("登入中的裝置", "Signed-in devices"), { app.dialog = null }) {
+        Loaded(h) { list ->
+            Column {
+                Column(Modifier.heightIn(max = 340.dp).verticalScroll(rememberScrollState())) {
+                    list.items.forEach { d ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(d.device, style = Yo.type.bodyStrong, color = c.text)
+                                Text(
+                                    if (d.current) t("這台裝置", "This device") else t("最後使用 ${dateText(d.lastSeen)} ${clockText(d.lastSeen)}", "Last active ${dateText(d.lastSeen)} ${clockText(d.lastSeen)}"),
+                                    style = Yo.type.small, color = if (d.current) c.good else c.textMuted,
+                                )
+                            }
+                            if (!d.current) TextAction(t("登出", "Sign out"), { app.act { app.api.endSession(d.id); version++ } })
+                        }
+                        Hairline()
+                    }
+                }
+                if (list.items.size > 1) {
+                    Spacer(Modifier.height(12.dp))
+                    SecondaryButton(t("登出其他所有裝置", "Sign out everywhere else"), { app.act { app.api.endSession("others"); version++; app.toast(app.tr("其他裝置都已登出", "Other devices signed out")) } }, Modifier.fillMaxWidth(), danger = true)
+                }
+            }
+        }
     }
 }
 
@@ -359,7 +399,7 @@ fun TripMapScreen(app: AppState) {
                                 val first = pts.minOf { it.createdAt }
                                 val last = pts.maxOf { it.createdAt }
                                 val trip = app.api.createTrip(title.trim().ifEmpty { app.tr("我的台北旅程", "My Taipei trip") }, first, last + 1)
-                                shareText("${trip.title}\n${trip.shareUrl}")
+                                app.share("${trip.title}\n${trip.shareUrl}")
                                 openExternalUrl(trip.cardUrl)
                             } finally { busy = false }
                         }
@@ -374,7 +414,7 @@ fun TripMapScreen(app: AppState) {
             Column {
                 list.forEach { tr ->
                     ListRow(tr.title, subtitle = dateText(tr.from), onClick = { openExternalUrl(tr.cardUrl) }, trailing = {
-                        SecondaryButton(t("分享", "Share"), { shareText("${tr.title}\n${tr.shareUrl}") })
+                        SecondaryButton(t("分享", "Share"), { app.share("${tr.title}\n${tr.shareUrl}") })
                     })
                     Hairline(Modifier.padding(start = 16.dp))
                 }
@@ -449,7 +489,7 @@ fun PlannerScreen(app: AppState) {
     var startDay by remember { mutableStateOf("tomorrow") }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(t("天數", "Days"), style = Yo.type.label, color = c.textSecondary, modifier = Modifier.padding(start = 16.dp, top = 12.dp))
-        Segmented((1..3).map { "$it" to t("$it 天", "$it day" + if (it > 1) "s" else "") }, "$days", { days = it.toInt() }, Modifier.padding(horizontal = 16.dp).fillMaxWidth())
+        Segmented((1..5).map { "$it" to t("$it 天", "$it d") }, "$days", { days = it.toInt() }, Modifier.padding(horizontal = 16.dp).fillMaxWidth())
         Text(t("和誰去", "With"), style = Yo.type.label, color = c.textSecondary, modifier = Modifier.padding(start = 16.dp))
         Segmented(listOf("solo" to t("自己", "Solo"), "couple" to t("情侶", "Couple"), "family" to t("家庭", "Family"), "friends" to t("朋友", "Friends"), "senior" to t("長輩", "Seniors")), companion, { companion = it }, Modifier.padding(horizontal = 16.dp).fillMaxWidth())
         Text(t("想玩什麼", "Interests"), style = Yo.type.label, color = c.textSecondary, modifier = Modifier.padding(start = 16.dp))
@@ -476,6 +516,7 @@ fun PlannerScreen(app: AppState) {
                         style = Yo.type.label, color = c.textMuted, modifier = Modifier.padding(horizontal = 16.dp),
                     )
                 }
+                PlanDayMap(app, d)
                 Column {
                     d.items.forEach { it0 ->
                         if (it0.travelMode != null) {
@@ -513,6 +554,48 @@ fun PlannerScreen(app: AppState) {
     }
 }
 
+/** 當天的路線畫在地圖上，照順序連起來 */
+@Composable
+private fun PlanDayMap(app: AppState, d: cc.huhm.yotaipei.data.PlanDay) {
+    val l = lang()
+    val stops = d.items.filter { it.lat != null && it.lng != null }
+    if (stops.size < 2) return
+    val pts = stops.map { it.lat!! to it.lng!! }
+    val lat = (pts.minOf { it.first } + pts.maxOf { it.first }) / 2
+    val lng = (pts.minOf { it.second } + pts.maxOf { it.second }) / 2
+    cc.huhm.yotaipei.ui.PixelMap(
+        app.api, lat, lng,
+        stops.mapIndexed { i, x -> cc.huhm.yotaipei.ui.MapMarker("$i-${x.spotId}", x.lat!!, x.lng!!, "${i + 1}. ${l.pick(x.nameZh, x.nameEn)}", sub = x.time, onClick = x.spotId?.let { id -> { app.navigate(Route.PlaceDetail(id)) } }) },
+        Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().height(220.dp),
+        zoom = zoomFor(maxOf(pts.maxOf { it.first } - pts.minOf { it.first }, pts.maxOf { it.second } - pts.minOf { it.second })), track = pts,
+    )
+}
+
+@Composable
+private fun ItineraryDialog(app: AppState, it0: cc.huhm.yotaipei.data.SavedItinerary) {
+    val l = lang()
+    val c = Yo.colors
+    DialogFrame(it0.title, { app.dialog = null }) {
+        Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+            it0.plan.days.forEach { d ->
+                Text(t("第 ${d.day} 天", "Day ${d.day}"), style = Yo.type.bodyStrong)
+                PlanDayMap(app, d)
+                d.items.forEach { x ->
+                    Text(
+                        "${x.time}  ${l.pick(x.nameZh, x.nameEn)}", style = Yo.type.body, color = if (x.spotId != null) c.accent else c.textSecondary,
+                        modifier = Modifier.fillMaxWidth().then(if (x.spotId != null) Modifier.tap { app.dialog = null; app.navigate(Route.PlaceDetail(x.spotId)) } else Modifier).padding(vertical = 4.dp),
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        SecondaryButton(t("分享行程", "Share"), {
+            app.share(it0.title + "\n" + it0.plan.days.joinToString("\n") { d -> app.tr("第 ${d.day} 天", "Day ${d.day}") + "\n" + d.items.joinToString("\n") { x -> "${x.time} ${l.pick(x.nameZh, x.nameEn)}" } })
+        }, Modifier.fillMaxWidth())
+    }
+}
+
 @Composable
 fun ItinerariesScreen(app: AppState) {
     var version by remember { mutableStateOf(0) }
@@ -522,20 +605,16 @@ fun ItinerariesScreen(app: AppState) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             if (list.items.isEmpty()) EmptyState(t("還沒有儲存的行程", "No saved itineraries"))
             list.items.forEach { it0 ->
-                ListRow(it0.title, subtitle = dateText(it0.updatedAt), onClick = {
-                    app.dialog = {
-                        DialogFrame(it0.title, { app.dialog = null }) {
-                            Column(Modifier.verticalScroll(rememberScrollState()).height(360.dp)) {
-                                it0.plan.days.forEach { d ->
-                                    Text(t("第 ${d.day} 天", "Day ${d.day}"), style = Yo.type.bodyStrong)
-                                    d.items.forEach { x -> Text("${x.time}  ${l.pick(x.nameZh, x.nameEn)}", style = Yo.type.small, color = Yo.colors.textSecondary) }
-                                    Spacer(Modifier.height(8.dp))
-                                }
+                ListRow(it0.title, subtitle = dateText(it0.updatedAt), onClick = { app.dialog = { ItineraryDialog(app, it0) } }, trailing = {
+                    SecondaryButton(t("刪除", "Delete"), {
+                        app.dialog = {
+                            DialogFrame(t("刪除「${it0.title}」？", "Delete ${it0.title}?"), { app.dialog = null }) {
+                                Text(t("刪除後無法復原。", "This can't be undone."), style = Yo.type.body, color = Yo.colors.textSecondary)
+                                Spacer(Modifier.height(16.dp))
+                                PrimaryButton(t("刪除", "Delete"), { app.dialog = null; app.act { app.api.deleteItinerary(it0.id); version++ } }, Modifier.fillMaxWidth())
                             }
                         }
-                    }
-                }, trailing = {
-                    SecondaryButton(t("刪除", "Delete"), { app.act { app.api.deleteItinerary(it0.id); version++ } })
+                    })
                 })
                 Hairline(Modifier.padding(start = 16.dp))
             }

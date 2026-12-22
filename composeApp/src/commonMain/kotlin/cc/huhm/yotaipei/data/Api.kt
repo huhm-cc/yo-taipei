@@ -42,7 +42,7 @@ class Api(private val session: Session) {
     }
 
     /** 收到 401 時通知 AppState 登出 */
-    var onUnauthorized: (() -> Unit)? = null
+    var onUnauthorized: ((token: String) -> Unit)? = null
 
     private val client = HttpClient {
         expectSuccess = false
@@ -58,13 +58,14 @@ class Api(private val session: Session) {
         query: Map<String, String?> = emptyMap(),
         body: JsonElement? = null,
     ): T {
+        val token = session.token
         val response: HttpResponse = try {
             client.request(url(path)) {
                 this.method = method
                 query.forEach { (k, v) -> if (!v.isNullOrBlank()) parameter(k, v) }
                 header("X-Lang", session.lang.code)
                 header("X-Client", if (cc.huhm.yotaipei.platformIsWeb()) "web" else "android")
-                if (session.token.isNotBlank()) header(HttpHeaders.Authorization, "Bearer ${session.token}")
+                if (token.isNotBlank()) header(HttpHeaders.Authorization, "Bearer $token")
                 if (body != null) setBody(TextContent(json.encodeToString(JsonElement.serializer(), body), ContentType.Application.Json))
             }
         } catch (e: CancellationException) {
@@ -81,7 +82,7 @@ class Api(private val session: Session) {
         }
         if (!response.status.isSuccess()) {
             val err = runCatching { json.decodeFromString(ErrorBody.serializer(), text) }.getOrNull()
-            if (response.status.value == 401 && session.token.isNotBlank() && path != "/api/me/delete" && path != "/api/me/password") onUnauthorized?.invoke()
+            if (response.status.value == 401 && token.isNotBlank() && path != "/api/me/delete" && path != "/api/me/password") onUnauthorized?.invoke(token)
             val msg = err?.error?.takeIf { it.isNotBlank() } ?: "HTTP ${response.status.value}"
             throw ApiException(if (session.lang == Lang.EN) englishError(response.status.value, msg) else msg, response.status.value, err?.code)
         }
@@ -163,6 +164,8 @@ class Api(private val session: Session) {
         )
     suspend fun changePassword(old: String, new: String) =
         send(HttpMethod.Post, "/api/me/password", OkResponse.serializer(), body = obj("oldPassword" to old, "newPassword" to new))
+    suspend fun sessions() = send(HttpMethod.Get, "/api/me/sessions", DeviceSessionList.serializer())
+    suspend fun endSession(id: String) = send(HttpMethod.Delete, "/api/me/sessions/${id.enc()}", OkResponse.serializer())
     suspend fun deleteAccount(password: String) = send(HttpMethod.Post, "/api/me/delete", OkResponse.serializer(), body = obj("password" to password))
 
     // ---------------- 基本資料 ----------------
@@ -176,7 +179,8 @@ class Api(private val session: Session) {
     suspend fun place(id: String, lat: Double?, lng: Double?) =
         send(HttpMethod.Get, "/api/places/${id.enc()}", PlaceDetail.serializer(), mapOf("lat" to lat?.toString(), "lng" to lng?.toString()))
     suspend fun randomPlaces(params: Map<String, String?>) = send(HttpMethod.Get, "/api/places/random", PlaceList.serializer(), params)
-    suspend fun suggest(q: String) = send(HttpMethod.Get, "/api/places/suggest", SuggestList.serializer(), mapOf("q" to q))
+    suspend fun suggest(q: String, lat: Double? = null, lng: Double? = null) =
+        send(HttpMethod.Get, "/api/places/suggest", SuggestList.serializer(), mapOf("q" to q, "lat" to lat?.toString(), "lng" to lng?.toString()))
     suspend fun themes() = send(HttpMethod.Get, "/api/themes", ThemeList.serializer())
     suspend fun report(id: String, kind: String, note: String?) =
         send(HttpMethod.Post, "/api/places/${id.enc()}/reports", ReportResponse.serializer(), body = obj("kind" to kind, "note" to note))
@@ -184,8 +188,12 @@ class Api(private val session: Session) {
         send(HttpMethod.Post, "/api/places", IdResponse.serializer(), body = obj("name" to name, "marketId" to marketId, "note" to note))
     suspend fun favorite(id: String, on: Boolean) =
         send(if (on) HttpMethod.Post else HttpMethod.Delete, "/api/places/${id.enc()}/favorite", FavoriteResponse.serializer())
-    suspend fun nearbyShops(lat: Double, lng: Double, radius: Int = 500, grp: String? = null, q: String? = null, limit: Int = 120) =
-        send(HttpMethod.Get, "/api/shops/nearby", NearbyShops.serializer(), mapOf("lat" to lat.toString(), "lng" to lng.toString(), "radius" to radius.toString(), "grp" to grp, "q" to q, "limit" to limit.toString()))
+    suspend fun nearbyShops(lat: Double, lng: Double, radius: Int = 500, grp: String? = null, q: String? = null, limit: Int = 120, open: Boolean = false, lite: Boolean = false) =
+        send(HttpMethod.Get, "/api/shops/nearby", NearbyShops.serializer(), mapOf("lat" to lat.toString(), "lng" to lng.toString(), "radius" to radius.toString(), "grp" to grp, "q" to q, "limit" to limit.toString(), "open" to if (open) "1" else null, "lite" to if (lite) "1" else null))
+    suspend fun shopClusters(s: Double, w: Double, n: Double, e: Double, zoom: Int, grp: String?) =
+        send(HttpMethod.Get, "/api/shops/clusters", ShopClusters.serializer(), mapOf("s" to s.toString(), "w" to w.toString(), "n" to n.toString(), "e" to e.toString(), "zoom" to zoom.toString(), "grp" to grp))
+    suspend fun suggestEdit(id: String, field: String, value: String) =
+        send(HttpMethod.Post, "/api/places/${id.enc()}/edits", EditResult.serializer(), body = obj("field" to field, "value" to value))
     suspend fun searchShops(q: String, lat: Double?, lng: Double?) =
         send(HttpMethod.Get, "/api/shops/search", PlaceList.serializer(), mapOf("q" to q, "lat" to lat?.toString(), "lng" to lng?.toString()))
     suspend fun placeFromLink(text: String) = send(HttpMethod.Post, "/api/shops/from-link", LinkPlace.serializer(), body = obj("url" to text))
@@ -194,7 +202,7 @@ class Api(private val session: Session) {
             "flat" to fromLat.toString(), "flng" to fromLng.toString(), "fromName" to fromName,
             "tlat" to toLat.toString(), "tlng" to toLng.toString(), "toName" to toName, "depart" to depart,
         ))
-    suspend fun favorites() = send(HttpMethod.Get, "/api/favorites", PlaceList.serializer())
+    suspend fun favorites(lat: Double? = null, lng: Double? = null) = send(HttpMethod.Get, "/api/favorites", PlaceList.serializer(), mapOf("lat" to lat?.toString(), "lng" to lng?.toString()))
     suspend fun rain(lat: Double?, lng: Double?) = send(HttpMethod.Get, "/api/rain", RainResponse.serializer(), mapOf("lat" to lat?.toString(), "lng" to lng?.toString()))
     suspend fun crowd(lat: Double?, lng: Double?) = send(HttpMethod.Get, "/api/crowd", CrowdResponse.serializer(), mapOf("lat" to lat?.toString(), "lng" to lng?.toString()))
 
@@ -213,13 +221,13 @@ class Api(private val session: Session) {
     suspend fun threads(feed: String, before: Long?) =
         send(HttpMethod.Get, "/api/threads", ThreadList.serializer(), mapOf("feed" to feed, "before" to before?.toString()))
     suspend fun thread(id: String) = send(HttpMethod.Get, "/api/threads/${id.enc()}", ThreadDetail.serializer())
-    suspend fun postThread(content: String, imageUrl: String?, placeText: String?, parentId: String?, quoteId: String?) =
-        send(HttpMethod.Post, "/api/threads", CreateThreadResponse.serializer(), body = obj("content" to content, "imageUrl" to imageUrl, "placeText" to placeText, "parentId" to parentId, "quoteId" to quoteId))
+    suspend fun postThread(content: String, imageUrl: String?, placeText: String?, parentId: String?, quoteId: String?, placeId: String? = null) =
+        send(HttpMethod.Post, "/api/threads", CreateThreadResponse.serializer(), body = obj("content" to content, "imageUrl" to imageUrl, "placeText" to placeText, "parentId" to parentId, "quoteId" to quoteId, "placeId" to placeId))
     suspend fun deleteThread(id: String) = send(HttpMethod.Delete, "/api/threads/${id.enc()}", OkResponse.serializer())
     suspend fun like(id: String) = send(HttpMethod.Post, "/api/threads/${id.enc()}/like", LikeResponse.serializer())
     suspend fun repost(id: String) = send(HttpMethod.Post, "/api/threads/${id.enc()}/repost", RepostResponse.serializer())
-    suspend fun profile(username: String, tab: String) =
-        send(HttpMethod.Get, "/api/users/${username.enc()}", ProfileResponse.serializer(), mapOf("tab" to tab))
+    suspend fun profile(username: String, tab: String, before: Long? = null) =
+        send(HttpMethod.Get, "/api/users/${username.enc()}", ProfileResponse.serializer(), mapOf("tab" to tab, "before" to before?.toString()))
     suspend fun follow(username: String) = send(HttpMethod.Post, "/api/users/${username.enc()}/follow", FollowResponse.serializer())
     suspend fun searchUsers(q: String) = send(HttpMethod.Get, "/api/users", UserList.serializer(), mapOf("q" to q))
     suspend fun upload(dataUrl: String) = send(HttpMethod.Post, "/api/uploads", UploadResponse.serializer(), body = obj("dataUrl" to dataUrl))
@@ -245,6 +253,8 @@ class Api(private val session: Session) {
     suspend fun adminQuality() = send(HttpMethod.Get, "/api/admin/quality", DataQuality.serializer())
     suspend fun adminSetClosed(id: String, closed: Boolean) = send(HttpMethod.Post, "/api/admin/places/${id.enc()}/closed", OkResponse.serializer(), body = obj("closed" to closed))
     suspend fun adminAudit() = send(HttpMethod.Get, "/api/admin/audit", AuditList.serializer())
+    suspend fun adminEdits() = send(HttpMethod.Get, "/api/admin/edits", PlaceEditList.serializer())
+    suspend fun adminReviewEdit(id: String, approve: Boolean) = send(HttpMethod.Post, "/api/admin/edits/${id.enc()}", OkResponse.serializer(), body = obj("action" to if (approve) "approve" else "reject"))
     suspend fun adminOverview() = send(HttpMethod.Get, "/api/admin/overview", AdminOverview.serializer())
     suspend fun adminThreads(filter: String, q: String?, before: Long? = null) =
         send(HttpMethod.Get, "/api/admin/threads", AdminThreadList.serializer(), mapOf("filter" to filter, "q" to q, "before" to before?.toString()))
@@ -279,6 +289,8 @@ class Api(private val session: Session) {
     suspend fun lines() = send(HttpMethod.Get, "/api/transit/lines", LinesResponse.serializer())
     suspend fun station(name: String) = send(HttpMethod.Get, "/api/transit/station", StationBoard.serializer(), mapOf("name" to name))
     suspend fun bus(route: String) = send(HttpMethod.Get, "/api/transit/bus", BusEta.serializer(), mapOf("route" to route))
+    suspend fun busNear(lat: Double, lng: Double) = send(HttpMethod.Get, "/api/transit/bus/near", BusNear.serializer(), mapOf("lat" to lat.toString(), "lng" to lng.toString()))
+    suspend fun firstLast(name: String) = send(HttpMethod.Get, "/api/transit/firstlast", FirstLastList.serializer(), mapOf("name" to name))
     suspend fun youbike(lat: Double?, lng: Double?, q: String?) =
         send(HttpMethod.Get, "/api/transit/youbike", YouBikeResponse.serializer(), mapOf("lat" to lat?.toString(), "lng" to lng?.toString(), "q" to q))
 

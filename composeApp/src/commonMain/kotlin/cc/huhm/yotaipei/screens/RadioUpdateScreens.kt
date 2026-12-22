@@ -164,6 +164,15 @@ fun RadioTicker(app: AppState) {
             delay(10_000)
         }
     }
+    // 通知與鎖定畫面顯示現在的節目
+    LaunchedEffect(ch.id, app.radioSegment?.id) { cc.huhm.yotaipei.radioSetInfo(ch.name, app.radioSegment?.title?.takeIf { it.isNotBlank() } ?: "UPop Radio") }
+    // 睡眠定時
+    LaunchedEffect(app.radioSleepAt) {
+        val at = app.radioSleepAt ?: return@LaunchedEffect
+        while (nowMillis() < at) delay((at - nowMillis()).coerceIn(200, 15_000))
+        app.stopRadio()
+        app.toast(app.tr("睡眠定時到了，電台已停止", "Sleep timer: radio stopped"))
+    }
     LaunchedEffect(ch.id) {
         while (true) {
             // 最準：播放器回報「現在播到節目時間的哪一刻」（HLS PROGRAM-DATE-TIME）
@@ -172,7 +181,7 @@ fun RadioTicker(app: AppState) {
             val seg = seen.lastOrNull { (isoToMillis(it.startAt) ?: Long.MAX_VALUE) <= t } ?: app.radioSegment
             if (seg != null && seg.id != app.radioSegment?.id) app.radioSegment = seg
             app.radioCaption = currentCue(seg, t)
-            delay(150)
+            delay(if (app.visible) 150 else 2_000)
         }
     }
 }
@@ -264,7 +273,7 @@ private fun NowPlayingCard(app: AppState) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(ch.name, style = Yo.type.bodyStrong, color = c.text, modifier = Modifier.weight(1f))
             Text(
-                when (app.radioState) { "playing" -> t("播放中", "Playing"); "buffering" -> t("連線中…", "Connecting…"); "error" -> t("連不上，再按一次試試", "Can't connect"); else -> "" },
+                when (app.radioState) { "playing" -> t("播放中", "Playing"); "buffering" -> t("連線中…", "Connecting…"); "error" -> t("連不上，再按一次試試", "Can't connect"); "paused" -> t("已暫停", "Paused"); else -> "" },
                 style = Yo.type.label, color = if (app.radioState == "error") c.bad else c.textMuted,
             )
         }
@@ -289,8 +298,18 @@ private fun NowPlayingCard(app: AppState) {
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // 從通知或耳機按了暫停、或連線失敗：接回現場直播
+            if (app.radioState == "paused" || app.radioState == "error") PrimaryButton(t("繼續", "Resume"), { app.playRadio(ch) }, icon = Icons.Outlined.PlayArrow)
             SecondaryButton(t("停止", "Stop"), { app.stopRadio() }, icon = Icons.Outlined.Stop)
             ch.link?.let { l -> SecondaryButton(t("電台官網", "Station site"), { openExternalUrl(l) }) }
+        }
+        Spacer(Modifier.height(10.dp))
+        val at = app.radioSleepAt
+        Text(if (at != null) t("睡眠定時：${cc.huhm.yotaipei.clockText(at)} 停止", "Stops at ${cc.huhm.yotaipei.clockText(at)}") else t("睡眠定時", "Sleep timer"), style = Yo.type.label, color = c.textMuted)
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(15, 30, 60).forEach { m -> cc.huhm.yotaipei.ui.Chip(t("$m 分", "$m min"), false, { app.radioSleepAt = nowMillis() + m * 60_000L }) }
+            if (at != null) cc.huhm.yotaipei.ui.Chip(t("取消", "Off"), false, { app.radioSleepAt = null })
         }
     }
 }

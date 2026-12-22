@@ -31,7 +31,7 @@ sealed class Route {
     data object Rain : Route()
     data object Planner : Route()
     data class ThreadDetail(val id: String) : Route()
-    data class Compose(val parentId: String? = null, val quoteId: String? = null, val preview: String? = null) : Route()
+    data class Compose(val parentId: String? = null, val quoteId: String? = null, val preview: String? = null, val placeId: String? = null) : Route()
     data class Profile(val username: String) : Route()
     data class Facility(val type: String) : Route()
     data object Sos : Route()
@@ -60,7 +60,42 @@ sealed class Route {
     data class Plan(val placeId: String?, val name: String? = null, val lat: Double? = null, val lng: Double? = null) : Route()
 }
 
+/** 進行中的下車提醒 */
+data class RideAlarm(val from: String, val to: String, val stops: Int, val startedAt: Long, val lat: Double?, val lng: Double?, val warned: Boolean = false) {
+    val perStopMs: Long get() = 150_000L // 每站約 2.5 分鐘（含停靠）
+    fun left(now: Long): Int = (stops - ((now - startedAt) / perStopMs).toInt()).coerceAtLeast(0)
+}
+
+/** 動態牆的內容：切到別頁再回來時還在 */
+class FeedCache {
+    val items = mutableStateListOf<cc.huhm.yotaipei.data.ThreadPost>()
+    var next by mutableStateOf<Long?>(null)
+    var loadedAt = 0L
+}
+
 class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
+    /** 畫面資料快取：按返回時馬上顯示原本的內容與捲動位置 */
+    class Cached(val value: Any, val at: Long)
+    private val cache = LinkedHashMap<String, Cached>()
+    fun cached(key: String, maxAgeMs: Long): Any? = cache[key]?.takeIf { nowMillis() - it.at < maxAgeMs }?.value
+    fun cachePut(key: String, value: Any) {
+        cache.remove(key)
+        cache[key] = Cached(value, nowMillis())
+        while (cache.size > 40) cache.remove(cache.keys.first())
+    }
+    fun cacheDrop(prefix: String) { cache.keys.filter { it.startsWith(prefix) }.forEach { cache.remove(it) } }
+
+    /** 地圖上次看的地方：看完店家按返回，還在原本的位置 */
+    var mapView: cc.huhm.yotaipei.ui.MapViewport? = null
+
+    val feeds = mapOf("foryou" to FeedCache(), "following" to FeedCache())
+
+    /** 分享；沒有分享面板的瀏覽器會改成複製，要說一聲 */
+    fun share(text: String) { if (!shareText(text)) toast(tr("已複製，可以直接貼上", "Copied — paste it anywhere")) }
+
+    // ---------------- 下車提醒（離開那一頁也會繼續） ----------------
+    var alarm by mutableStateOf<RideAlarm?>(null)
+
     var account by mutableStateOf<Account?>(null)
     var stats by mutableStateOf(AccountStats())
     var meta by mutableStateOf<Meta?>(null)
@@ -95,12 +130,26 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
 
     init {
         session.accountJson?.let { raw -> account = runCatching { api.json.decodeFromString(Account.serializer(), raw) }.getOrNull() }
-        api.onUnauthorized = { signOutLocal() }
+        // 登入失效的帳號順便從「切換帳號」清單拿掉，不然每次點都會失敗
+        api.onUnauthorized = { expired ->
+            session.savedAccounts.firstOrNull { it.token == expired }?.let { session.forgetAccount(it.id) }
+            if (session.token == expired) signOutLocal()
+        }
     }
 
     fun tr(zh: String, en: String) = if (session.lang == Lang.ZH) zh else en
 
-    fun navigate(route: Route) { stack.add(route) }
+    /** 這些畫面是重新打開的，不要恢復上次的捲動位置 */
+    val freshScreens = mutableSetOf<String>()
+
+    /** App／分頁是否在前景 */
+    var visible by mutableStateOf(true)
+
+    fun navigate(route: Route) {
+        if (stack.lastOrNull() == route) return
+        freshScreens.add(Routes.pathOf(tab, route))
+        stack.add(route)
+    }
 
     fun back(): Boolean {
         if (dialog != null) { dialog = null; return true }
@@ -185,6 +234,8 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
     var radioState by mutableStateOf("idle")
     var radioSegment by mutableStateOf<cc.huhm.yotaipei.data.UpSegment?>(null)
     var radioCaption by mutableStateOf<String?>(null)
+    /** 睡眠定時：到這個時間自動停止 */
+    var radioSleepAt by mutableStateOf<Long?>(null)
 
     /** 目前實際在播的網址（音樂時段會換成音樂串流） */
     var radioSourceUrl: String? = null
@@ -195,6 +246,7 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
         radioCaption = null
         radioState = "buffering"
         radioSourceUrl = ch.stream
+        radioSetInfo(ch.name, ch.segment?.title ?: "UPop Radio")
         radioPlay(ch.stream, ch.streamFormat == "hls") { st -> radioState = st }
     }
 
@@ -211,6 +263,7 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
         radioSegment = null
         radioCaption = null
         radioSourceUrl = null
+        radioSleepAt = null
         radioState = "idle"
     }
 
@@ -248,13 +301,10 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
 
     /** 切換到本機記住的另一個帳號 */
     fun switchAccount(a: cc.huhm.yotaipei.data.SavedAccount) {
+        resetForAccount()
         session.updateToken(a.token)
-        session.accountJson = null
-        account = null
-        stack.clear()
-        dialog = null
-        tab = Tab.Explore
-        unread = 0
+        // 先用記住的名字顯示，沒網路時也不會卡在空白
+        account = Account(id = a.id, username = a.username, displayName = a.displayName, avatarUrl = a.avatarUrl)
         scope.launch {
             try {
                 val me = api.me()
@@ -263,18 +313,24 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
                 toast(tr("已切換到 @${me.account.username}", "Switched to @${me.account.username}"))
                 refreshBasics()
             } catch (e: CancellationException) { throw e } catch (e: Throwable) {
-                // 登入已失效：從清單移除並回到登入畫面
-                session.forgetAccount(a.id)
-                toast(tr("@${a.username} 的登入已過期，請重新登入", "Please sign in to @${a.username} again"))
+                // 只有伺服器說登入失效（401）才會移除帳號；沒網路時保留，等一下再試就好
+                if ((e as? ApiException)?.status == 401) toast(tr("@${a.username} 的登入已過期，請重新登入", "Please sign in to @${a.username} again"))
+                else toast(errorText(e))
             }
         }
     }
 
     /** 新增帳號：保留其他已登入帳號，回到登入畫面 */
-    fun addAccount() {
-        session.updateToken(null)
+    fun addAccount() = signOutLocal()
+
+    /** 換人或登出：上一個帳號的畫面、快取、未讀數都不能留下 */
+    private fun resetForAccount() {
         session.accountJson = null
         account = null
+        stats = AccountStats()
+        unread = 0
+        cache.clear()
+        feeds.values.forEach { it.items.clear(); it.next = null; it.loadedAt = 0 }
         stack.clear()
         dialog = null
         tab = Tab.Explore
@@ -282,11 +338,7 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
 
     fun signOutLocal() {
         session.updateToken(null)
-        session.accountJson = null
-        account = null
-        stack.clear()
-        dialog = null
-        tab = Tab.Explore
+        resetForAccount()
     }
 
     fun signOut() {
@@ -326,12 +378,15 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
         if (result != null) {
             val (la, ln) = result
             // 只接受大台北附近的座標，避免定位錯誤導致排序異常
-            if (la in 24.6..25.4 && ln in 121.2..122.0) session.updateLocation(la, ln)
+            if (inRegion(la, ln)) session.updateLocation(la, ln)
         }
         val waiters = locationWaiters.toList()
         locationWaiters.clear()
         waiters.forEach { it(currentLocation()) }
     }
+
+    /** 大台北（含基隆、桃園） */
+    private fun inRegion(la: Double, ln: Double) = la in 24.5..25.35 && ln in 120.9..122.1
 
     private var liveAt = 0L
     private var savedAt = 0L
@@ -341,8 +396,11 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
         liveLoc = la to ln
         liveAt = nowMillis()
         // 本機記一下，方便下次打開時先用；不會上傳
-        if (liveAt - savedAt > 60_000 && la in 24.6..25.4 && ln in 121.2..122.0) { savedAt = liveAt; session.updateLocation(la, ln) }
+        if (liveAt - savedAt > 60_000 && inRegion(la, ln)) { savedAt = liveAt; session.updateLocation(la, ln) }
     }
+
+    /** 附近商店是多久以前更新的 */
+    fun nearbyAgeMs(): Long = nowMillis() - lastNearbyAt
 
     /** 取得位置並更新附近商店；force = 使用者手動要求 */
     fun tickNearby(force: Boolean = false) {
@@ -365,8 +423,8 @@ class AppState(val session: Session, val api: Api, val scope: CoroutineScope) {
             try {
                 var r = api.nearbyShops(loc.first, loc.second, 600)
                 nearby = r
-                // 第一次到新區域時，背景還在抓資料：稍後再補一次
-                if (r.pending || (r.fetched > 0 && r.total < 5)) {
+                // 第一次到還沒有資料的區域時，背景還在抓：稍後再補一次
+                if (r.pending) {
                     kotlinx.coroutines.delay(8_000)
                     r = api.nearbyShops(loc.first, loc.second, 600)
                     nearby = r

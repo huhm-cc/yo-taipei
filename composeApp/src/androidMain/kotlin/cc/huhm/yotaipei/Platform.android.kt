@@ -36,6 +36,8 @@ import java.util.Locale
 @SuppressLint("StaticFieldLeak")
 object AndroidApp {
     lateinit var context: Context
+    /** App 有沒有在前景（MainActivity 更新） */
+    val visible = androidx.compose.runtime.mutableStateOf(true)
     var pendingPath: String? = null
     private var pathListener: ((String) -> Unit)? = null
     fun setPathListener(l: (String) -> Unit) { pathListener = l }
@@ -63,7 +65,7 @@ actual fun openExternalUrl(url: String) {
     }
 }
 
-actual fun shareText(text: String) {
+actual fun shareText(text: String): Boolean {
     runCatching {
         val send = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
@@ -71,7 +73,11 @@ actual fun shareText(text: String) {
         }
         AndroidApp.context.startActivity(Intent.createChooser(send, null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
+    return true
 }
+
+@Composable
+actual fun rememberAppVisible(): androidx.compose.runtime.State<Boolean> = AndroidApp.visible
 
 // ---------------- 語音導覽 ----------------
 private object Speech {
@@ -124,7 +130,7 @@ actual fun alertUser(title: String, body: String) {
             nm.createNotificationChannel(NotificationChannel("alarm", "下車提醒", NotificationManager.IMPORTANCE_HIGH))
         }
         val n = NotificationCompat.Builder(ctx, "alarm")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle(title)
             .setContentText(body)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -171,6 +177,25 @@ actual fun rememberAvatarPicker(onResult: (String?) -> Unit): () -> Unit {
     return { launcher.launch("image/*") }
 }
 
+/** 手機拍的照片常常是「橫著存、附註要轉幾度」：照 EXIF 轉正，不然上傳後會躺著 */
+private fun upright(bmp: Bitmap, bytes: ByteArray): Bitmap {
+    val o = runCatching {
+        android.media.ExifInterface(java.io.ByteArrayInputStream(bytes)).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, android.media.ExifInterface.ORIENTATION_NORMAL)
+    }.getOrDefault(android.media.ExifInterface.ORIENTATION_NORMAL)
+    val m = android.graphics.Matrix()
+    when (o) {
+        android.media.ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+        android.media.ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+        android.media.ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+        android.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
+        android.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
+        android.media.ExifInterface.ORIENTATION_TRANSPOSE -> { m.postRotate(90f); m.postScale(-1f, 1f) }
+        android.media.ExifInterface.ORIENTATION_TRANSVERSE -> { m.postRotate(270f); m.postScale(-1f, 1f) }
+        else -> return bmp
+    }
+    return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+}
+
 /** 讀取相簿圖片 → 縮到 1024px 內 → JPEG 壓縮到約 600KB 以下 → data URL */
 private fun encodeImageAsDataUrl(context: Context, uri: Uri, maxSideArg: Float = 1024f, square: Boolean = false, maxBytes: Int = 600_000): String? {
     val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return null
@@ -178,7 +203,7 @@ private fun encodeImageAsDataUrl(context: Context, uri: Uri, maxSideArg: Float =
     BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
     var sample = 1
     while (bounds.outWidth / sample > 2048 || bounds.outHeight / sample > 2048) sample *= 2
-    val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+    val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = sample })?.let { upright(it, bytes) } ?: return null
     val decoded = if (square) {
         val side = minOf(raw.width, raw.height)
         Bitmap.createBitmap(raw, (raw.width - side) / 2, (raw.height - side) / 2, side, side)
@@ -356,7 +381,7 @@ class NotificationWorker(ctx: Context, params: androidx.work.WorkerParameters) :
                 val intent = Intent(applicationContext, MainActivity::class.java).putExtra("path", path).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 val pi = android.app.PendingIntent.getActivity(applicationContext, n.optString("id").hashCode(), intent, android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
                 val notif = NotificationCompat.Builder(applicationContext, "social")
-                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setSmallIcon(R.drawable.ic_notify)
                     .setContentTitle(title)
                     .setContentText(text)
                     .setStyle(NotificationCompat.BigTextStyle().bigText(text))

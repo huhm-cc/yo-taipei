@@ -15,6 +15,16 @@ class MainActivity : ComponentActivity() {
         setContent { App() }
     }
 
+    override fun onStart() {
+        super.onStart()
+        AndroidApp.visible.value = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        AndroidApp.visible.value = false
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         pathFrom(intent)?.let { AndroidApp.deliverPath(it) }

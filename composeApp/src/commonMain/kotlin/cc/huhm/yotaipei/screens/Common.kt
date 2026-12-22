@@ -55,19 +55,33 @@ class LoadHandle<T> {
     var error by mutableStateOf<String?>(null)
     var loading by mutableStateOf(true)
     var runner: () -> Unit = {}
+    internal var job: kotlinx.coroutines.Job? = null
     fun reload() = runner()
 }
 
+/**
+ * sticky：條件改變時先留著舊內容，新的到了再換（不會整頁閃回「載入中」）
+ * cacheKey：離開這頁再回來時，5 分鐘內直接用上次的內容，捲動位置才接得上
+ */
 @Composable
-fun <T> rememberLoad(app: AppState, vararg keys: Any?, loader: suspend () -> T): LoadHandle<T> {
+fun <T> rememberLoad(app: AppState, vararg keys: Any?, sticky: Boolean = false, cacheKey: String? = null, loader: suspend () -> T): LoadHandle<T> {
     val scope = rememberCoroutineScope()
-    val handle = remember(*keys) { LoadHandle<T>() }
+    val handle = if (sticky) remember { LoadHandle<T>() } else remember(*keys) { LoadHandle<T>() }
+    val latest by androidx.compose.runtime.rememberUpdatedState(cacheKey)
+    if (handle.data == null && cacheKey != null) {
+        @Suppress("UNCHECKED_CAST")
+        (app.cached(cacheKey, 5 * 60_000L) as? T)?.let { handle.data = it; handle.loading = false }
+    }
     handle.runner = {
-        scope.launch {
+        handle.job?.cancel()
+        handle.job = scope.launch {
             handle.loading = true
             handle.error = null
             try {
-                handle.data = loader()
+                val v = loader()
+                handle.data = v
+                val k = latest
+                if (k != null && v != null) app.cachePut(k, v)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -76,7 +90,11 @@ fun <T> rememberLoad(app: AppState, vararg keys: Any?, loader: suspend () -> T):
             handle.loading = false
         }
     }
-    LaunchedEffect(*keys) { handle.reload() }
+    LaunchedEffect(*keys) {
+        @Suppress("UNCHECKED_CAST")
+        val hit = cacheKey?.let { app.cached(it, 5 * 60_000L) } as? T
+        if (hit != null) { handle.job?.cancel(); handle.data = hit; handle.error = null; handle.loading = false } else handle.reload()
+    }
     return handle
 }
 
@@ -105,11 +123,15 @@ fun ScrollPage(modifier: Modifier = Modifier, content: @Composable ColumnScope.(
  * 而不是丟一個座標點。只有完全沒有名稱時才退回座標。
  */
 fun mapUrl(lat: Double?, lng: Double?, name: String): String {
-    val text = name.trim().replace(Regex("\\s+"), " ")
+    // 地址裡的「（附近）」「附近」是給人看的，拿去搜尋會找不到
+    val text = name.replace("（附近）", "").trim().removeSuffix("附近").replace(Regex("\\s+"), " ").trim()
     if (text.isEmpty()) {
         return if (lat != null && lng != null) "https://www.google.com/maps/search/?api=1&query=$lat,$lng" else "https://www.google.com/maps"
     }
-    val q = if (text.contains("台北") || text.contains("臺北") || text.contains("Taipei", ignoreCase = true)) text else "$text 台北"
+    // 已經寫了縣市（新北、基隆、桃園…）就不要再加「台北」，不然會被帶去錯的地方
+    val hasCity = Regex("[臺台新]北|基隆|桃園|宜蘭|新竹|[市縣].{1,3}[區鄉鎮市]|Taipei|Keelung|Taoyuan", RegexOption.IGNORE_CASE).containsMatchIn(text)
+    val outside = lat != null && lng != null && (lat !in 24.95..25.22 || lng !in 121.44..121.67)
+    val q = if (hasCity || outside) text else "$text 台北"
     return "https://www.google.com/maps/search/?api=1&query=" + q.encodeQuery()
 }
 
@@ -128,6 +150,37 @@ fun telUrl(phone: String): String = "tel:" + phone.filter { it.isDigit() || it =
 
 @Composable
 fun placeName(p: Place): String = lang().pick(p.name, p.nameEn)
+
+private val WEEKDAY_ZH = listOf("日", "一", "二", "三", "四", "五", "六")
+private val WEEKDAY_EN = listOf("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
+
+/** 「營業中 · 22:00 打烊」「休息中 · 明天 11:30 開門」 */
+fun openText(p: Place, l: Lang): String = when (p.openNow) {
+    true -> when {
+        p.openUntil == null -> l.pick("營業中", "Open")
+        p.closingSoon -> l.pick("快打烊了，到 ${p.openUntil}", "Closing soon, ${p.openUntil}")
+        else -> l.pick("營業中，到 ${p.openUntil}", "Open until ${p.openUntil}")
+    }
+    false -> {
+        val at = p.opensAt
+        val d = p.opensInDays
+        if (at == null || d == null) l.pick("休息中", "Closed") else {
+            val wd = (cc.huhm.yotaipei.taipeiTime(cc.huhm.yotaipei.nowMillis()).weekday + d) % 7
+            val day = when (d) { 0 -> ""; 1 -> l.pick("明天 ", "tomorrow "); else -> l.pick("週${WEEKDAY_ZH[wd]} ", "${WEEKDAY_EN[wd]} ") }
+            l.pick("休息中，$day$at 開門", "Closed, opens $day$at")
+        }
+    }
+    null -> l.pick("營業時間未知", "Hours unknown")
+}
+
+@Composable
+fun openColor(p: Place): androidx.compose.ui.graphics.Color {
+    val c = Yo.colors
+    return when { p.openNow == true && p.closingSoon -> c.warn; p.openNow == true -> c.good; else -> c.textMuted }
+}
+
+/** 讓一群點剛好放進畫面的縮放等級；span = 經緯度最大跨度 */
+fun zoomFor(span: Double): Int = when { span > 0.12 -> 12; span > 0.06 -> 13; span > 0.03 -> 14; span > 0.012 -> 15; else -> 16 }
 
 /** 地點清單列 */
 @OptIn(ExperimentalLayoutApi::class)
@@ -148,10 +201,12 @@ fun PlaceRow(app: AppState, p: Place, modifier: Modifier = Modifier) {
         }
         Spacer(Modifier.height(2.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (p.openNow != null) {
+            if (p.closed) {
+                Text(t("已歇業", "Closed for good") + " · ", style = Yo.type.small, color = c.bad)
+            } else if (p.openNow != null) {
                 StatusDot(p.openNow)
                 Spacer(Modifier.width(6.dp))
-                Text(if (p.openNow == true) t("營業中", "Open") else t("休息中", "Closed"), style = Yo.type.small, color = if (p.openNow == true) c.good else c.textMuted)
+                Text(openText(p, l), style = Yo.type.small, color = openColor(p), maxLines = 1)
                 Text(" · ", style = Yo.type.small, color = c.textMuted)
             }
             val meta = listOfNotNull(

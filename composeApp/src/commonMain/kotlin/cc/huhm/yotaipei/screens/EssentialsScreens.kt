@@ -179,6 +179,7 @@ fun FacilityScreen(app: AppState, initial: String) {
                         zoom = 16,
                         me = loc,
                         onLocate = { app.requestLocation() },
+                        cluster = true,
                     )
                 } else LazyColumn(Modifier.fillMaxSize()) {
                     if (asMap) item { Text(t("這類設施的資料沒有座標，只能用清單看", "These don't have coordinates, showing the list"), style = Yo.type.small, color = c.textMuted, modifier = Modifier.padding(16.dp)) }

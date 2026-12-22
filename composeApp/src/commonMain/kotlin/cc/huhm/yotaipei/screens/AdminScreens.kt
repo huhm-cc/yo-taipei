@@ -52,7 +52,7 @@ import cc.huhm.yotaipei.ui.Yo
 import cc.huhm.yotaipei.ui.YoCard
 import kotlinx.coroutines.delay
 
-private val SECTIONS = listOf("overview", "reports", "threads", "users", "broadcast", "support", "quality", "audit")
+private val SECTIONS = listOf("overview", "reports", "threads", "users", "broadcast", "support", "edits", "quality", "audit")
 
 @Composable
 fun AdminScreen(app: AppState, section: String) {
@@ -68,7 +68,7 @@ fun AdminScreen(app: AppState, section: String) {
         ChipRow(Modifier.padding(vertical = 8.dp)) {
             listOf(
                 "overview" to t("總覽", "Overview"), "reports" to t("檢舉", "Reports"), "threads" to t("串文", "Threads"),
-                "users" to t("會員", "Members"), "broadcast" to t("公告推播", "Announce"), "support" to t("客服", "Support"), "quality" to t("資料品質", "Data quality"), "audit" to t("管理紀錄", "Audit log"),
+                "users" to t("會員", "Members"), "broadcast" to t("公告推播", "Announce"), "support" to t("客服", "Support"), "edits" to t("建議修改", "Edits"), "quality" to t("資料品質", "Data quality"), "audit" to t("管理紀錄", "Audit log"),
             ).forEach { (id, label) -> Chip(label, current == id, { go(id) }) }
         }
         when (current) {
@@ -78,6 +78,7 @@ fun AdminScreen(app: AppState, section: String) {
             "broadcast" -> AdminBroadcast(app)
             "support" -> AdminSupport(app)
             "audit" -> AdminAudit(app)
+            "edits" -> AdminEdits(app)
             "quality" -> AdminQuality(app)
             else -> AdminOverviewPane(app, go)
         }
@@ -96,13 +97,42 @@ private fun AdminOverviewPane(app: AppState, go: (String) -> Unit) {
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard(t("待審刊登", "Pending listings"), o.pendingAds, Modifier.weight(1f), highlight = o.pendingAds > 0) { app.navigate(Route.AdAdmin) }
-                StatCard(t("推播裝置", "Push devices"), o.pushSubs, Modifier.weight(1f)) { go("broadcast") }
+                StatCard(t("建議修改", "Suggested edits"), o.pendingEdits, Modifier.weight(1f), highlight = o.pendingEdits > 0) { go("edits") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard(t("會員", "Members"), o.accounts, Modifier.weight(1f), sub = t("今天 +${o.newAccounts}", "+${o.newAccounts} today")) { go("users") }
                 StatCard(t("串文", "Threads"), o.threads, Modifier.weight(1f), sub = t("今天 +${o.newThreads}", "+${o.newThreads} today")) { go("threads") }
             }
-            Text(t("已隱藏 ${o.hidden} 則 · 停權 ${o.banned} 人", "${o.hidden} hidden · ${o.banned} suspended"), style = Yo.type.small, color = c.textMuted)
+            Text(t("已隱藏 ${o.hidden} 則 · 停權 ${o.banned} 人 · 推播裝置 ${o.pushSubs} 台", "${o.hidden} hidden · ${o.banned} suspended · ${o.pushSubs} push devices"), style = Yo.type.small, color = c.textMuted)
+        }
+    }
+}
+
+/** 會員建議的修改：對照新舊內容，核准後馬上生效，每週匯入也不會蓋掉 */
+@Composable
+private fun AdminEdits(app: AppState) {
+    val c = Yo.colors
+    val l = lang()
+    var version by remember { mutableStateOf(0) }
+    val h = rememberLoad(app, "edits", version) { app.api.adminEdits() }
+    val names = mapOf("name" to t("店名", "Name"), "address" to t("地址", "Address"), "hours" to t("營業時間", "Hours"), "phone" to t("電話", "Phone"), "website" to t("網站", "Website"))
+    Loaded(h) { r ->
+        if (r.items.isEmpty()) EmptyState(t("沒有待確認的修改", "No pending edits"))
+        else LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            items(r.items, key = { it.id }) { e ->
+                YoCard(Modifier.fillMaxWidth(), onClick = { app.navigate(Route.PlaceDetail(e.placeId)) }) {
+                    Text(e.placeName, style = Yo.type.bodyStrong, color = c.text)
+                    Text("${names[e.field] ?: e.field} · @${e.username} · ${relativeTime(e.createdAt, l)}", style = Yo.type.small, color = c.textMuted)
+                    Spacer(Modifier.height(8.dp))
+                    Text(t("原本：", "Was: ") + (e.oldValue ?: t("（空白）", "(empty)")), style = Yo.type.small, color = c.textSecondary)
+                    Text(t("改成：", "New: ") + e.value, style = Yo.type.body, color = c.text)
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PrimaryButton(t("採用", "Accept"), { app.act { app.api.adminReviewEdit(e.id, true); version++ } }, Modifier.weight(1f))
+                        SecondaryButton(t("不採用", "Reject"), { app.act { app.api.adminReviewEdit(e.id, false); version++ } }, Modifier.weight(1f))
+                    }
+                }
+            }
         }
     }
 }

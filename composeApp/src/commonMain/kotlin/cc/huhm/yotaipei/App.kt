@@ -113,8 +113,12 @@ fun App() {
         setPath(path, replace = false)
     }
 
-    LaunchedEffect(session.token) {
-        while (session.loggedIn) {
+    // 切到背景（或別的分頁）就停止輪詢，回來時馬上補一次
+    val visible by rememberAppVisible()
+    LaunchedEffect(visible) { app.visible = visible }
+
+    LaunchedEffect(session.token, visible) {
+        while (session.loggedIn && visible) {
             app.refreshUnread()
             delay(60_000L)
         }
@@ -125,16 +129,19 @@ fun App() {
             app.refreshBasics()
             // 新版本自動偵測（Android）
             app.checkUpdate { r -> app.dialog = { cc.huhm.yotaipei.screens.UpdateDialog(app, r) } }
-            // 自動定位：登入後取得位置，並在開著 App 時每分鐘更新附近商店
-            while (session.loggedIn) {
-                app.tickNearby()
-                delay(60_000L)
-            }
         }
     }
-    // 即時位置：拿到第一次定位（代表有權限）後持續追蹤，只留在本機
+    LaunchedEffect(session.token, visible) {
+        // 自動定位：登入後取得位置，並在開著 App 時每分鐘更新附近商店
+        while (session.loggedIn && visible) {
+            val wait = 60_000L - app.nearbyAgeMs()
+            if (wait <= 0) { app.tickNearby(); delay(60_000L) } else delay(wait)
+        }
+    }
+    // 即時位置：拿到第一次定位（代表有權限）後持續追蹤，只留在本機。背景時交給常駐服務，除非正在等下車
     val tracking = session.loggedIn && app.liveLoc != null
-    LocationWatcher(tracking) { la, ln -> app.onLiveLocation(la, ln) }
+    LocationWatcher(tracking && (visible || app.alarm != null)) { la, ln -> app.onLiveLocation(la, ln) }
+    cc.huhm.yotaipei.screens.AlarmTicker(app)
     val bgOn = app.bgLocation
     LaunchedEffect(tracking, bgOn) { if (backgroundLocationSupported()) setBackgroundLocation(tracking && bgOn) }
     cc.huhm.yotaipei.screens.RadioTicker(app)
@@ -144,15 +151,17 @@ fun App() {
             if (session.loggedIn) app.checkUpdate { r -> if (app.dialog == null) app.dialog = { cc.huhm.yotaipei.screens.UpdateDialog(app, r) } }
         }
     }
-    LaunchedEffect(Unit) {
-        while (true) {
+    LaunchedEffect(visible) {
+        while (visible) {
+            val age = nowMillis() - (app.weather?.updatedAt ?: 0L)
+            if (session.loggedIn && app.weather != null && age > 20 * 60_000L) app.loadWeather()
             delay(10 * 60_000L)
-            if (session.loggedIn) app.loadWeather()
         }
     }
+    val dark = when (session.theme) { "dark" -> true; "light" -> false; else -> androidx.compose.foundation.isSystemInDarkTheme() }
 
     androidx.compose.runtime.CompositionLocalProvider(cc.huhm.yotaipei.ui.LocalApi provides app.api) {
-    YoTheme(dark = session.dark, lang = session.lang) {
+    YoTheme(dark = dark, lang = session.lang) {
         PlatformBackHandler(enabled = app.stack.isNotEmpty() || app.dialog != null || app.tab != Tab.Explore) { app.back() }
         val c = Yo.colors
         Box(Modifier.fillMaxSize().background(c.bg).windowInsetsPadding(WindowInsets.safeDrawing)) {
@@ -210,6 +219,7 @@ private fun MainShell(app: AppState) {
                     Column(Modifier.widthIn(max = 760.dp).fillMaxSize()) {
                         RouteBar(app)
                         Box(Modifier.weight(1f).fillMaxWidth()) { ContentHost(app) }
+                        if (app.stack.lastOrNull() != Route.Alarm) cc.huhm.yotaipei.screens.AlarmMiniBar(app, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
                         if (app.stack.lastOrNull() != Route.Radio) cc.huhm.yotaipei.screens.RadioMiniBar(app, Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
                     }
                 }
@@ -218,6 +228,7 @@ private fun MainShell(app: AppState) {
             Column(Modifier.fillMaxSize()) {
                 RouteBar(app)
                 Box(Modifier.weight(1f).fillMaxWidth()) { ContentHost(app) }
+                if (app.stack.lastOrNull() != Route.Alarm) cc.huhm.yotaipei.screens.AlarmMiniBar(app, Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                 if (app.stack.lastOrNull() != Route.Radio) cc.huhm.yotaipei.screens.RadioMiniBar(app, Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
                 BottomNav(app)
             }
@@ -282,7 +293,11 @@ private fun BottomNav(app: AppState) {
 @Composable
 private fun ContentHost(app: AppState) {
     val route = app.stack.lastOrNull()
-    key(app.stack.size, route, app.tab) {
+    // 每一頁記住自己的捲動位置：從地點頁按返回，會回到清單原本的地方
+    val holder = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    val screen = if (route == null) "tab:${app.tab}" else Routes.pathOf(app.tab, route)
+    remember(screen, app.stack.size) { if (app.freshScreens.remove(screen)) holder.removeState(screen) }
+    key(screen) { holder.SaveableStateProvider(screen) {
         if (route == null) {
             when (app.tab) {
                 Tab.Explore -> ExploreScreen(app)
@@ -305,7 +320,7 @@ private fun ContentHost(app: AppState) {
                 Route.Rain -> RainScreen(app)
                 Route.Planner -> PlannerScreen(app)
                 is Route.ThreadDetail -> ThreadDetailScreen(app, route.id)
-                is Route.Compose -> ComposeScreen(app, route.parentId, route.quoteId, route.preview)
+                is Route.Compose -> ComposeScreen(app, route.parentId, route.quoteId, route.preview, route.placeId)
                 is Route.Profile -> ProfileScreen(app, route.username)
                 is Route.Facility -> FacilityScreen(app, route.type)
                 Route.Sos -> SosScreen(app)
@@ -334,7 +349,7 @@ private fun ContentHost(app: AppState) {
                 is Route.Admin -> AdminScreen(app, route.section)
             }
         }
-    }
+    } }
 }
 
 @Composable

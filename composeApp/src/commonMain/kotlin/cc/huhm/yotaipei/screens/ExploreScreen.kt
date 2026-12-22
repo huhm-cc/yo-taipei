@@ -103,6 +103,8 @@ fun ExploreScreen(app: AppState) {
     var nearby by remember { mutableStateOf(app.currentLocation() != null) }
     var debounced by remember(v) { mutableStateOf(start.q) }
     LaunchedEffect(query) { delay(350); debounced = query.trim() }
+    // 打完停一下才記成「最近搜尋」
+    LaunchedEffect(debounced) { if (debounced.length >= 2) { delay(1500); app.session.searched(debounced) } }
     // 篩選寫回 AppState，網址列會變成 /places?area=…&line=…
     val selectedKey = selected.joinToString(",")
     LaunchedEffect(debounced, selectedKey, area, line) {
@@ -118,11 +120,14 @@ fun ExploreScreen(app: AppState) {
         }
         area?.let { put("area", it) }
         line?.let { put("line", it) }
-        if (nearby && loc != null) { put("lat", loc.first.toString()); put("lng", loc.second.toString()) }
+        // 位置取到約 100 公尺：走幾步路不用整份清單重抓
+        if (nearby && loc != null) { put("lat", round3(loc.first)); put("lng", round3(loc.second)) }
     }
-    val places = rememberLoad(app, params) { app.api.places(params) }
+    val listKey = "explore|$params"
+    val places = rememberLoad(app, params, sticky = true, cacheKey = listKey) { app.api.places(params) }
+    var moreError by remember(params) { mutableStateOf(false) }
     val district = app.nearestDistrict()
-    val crowd = rememberLoad(app, loc) { app.api.crowd(loc?.first, loc?.second) }
+    val crowd = rememberLoad(app, district, sticky = true) { app.api.crowd(loc?.first, loc?.second) }
     val ads = rememberLoad(app, district) { app.api.ads(district) }
 
     LazyColumn(Modifier.fillMaxSize()) {
@@ -130,9 +135,14 @@ fun ExploreScreen(app: AppState) {
         item {
             Spacer(Modifier.height(16.dp))
             Field(query, { query = it }, null, t("搜尋店家、景點、地址", "Search places or addresses"), Modifier.padding(horizontal = 16.dp), leading = Icons.Outlined.Search)
+            if (query.isBlank() && app.session.recentSearches.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                ChipRow { app.session.recentSearches.take(6).forEach { s -> Chip(s, false, { query = s; debounced = s }) } }
+            }
             Spacer(Modifier.height(16.dp))
             ToolsGrid(app)
             Spacer(Modifier.height(20.dp))
+            RecentStrip(app)
             NearbyStrip(app)
         }
         item {
@@ -178,6 +188,21 @@ fun ExploreScreen(app: AppState) {
                         Hairline(Modifier.padding(start = 16.dp))
                     }
                     if (i == 4 && adList.isNotEmpty()) item(key = "ad-0") { AdRow(app, adList[0]) }
+                }
+                // 捲到底自動載入下一頁
+                if (list.items.size < list.total) item(key = "more-${list.items.size}") {
+                    if (moreError) ErrorState(t("載入失敗", "Couldn't load more"), onRetry = { moreError = false })
+                    else {
+                        LaunchedEffect(listKey, list.items.size) {
+                            try {
+                                val r = app.api.places(params + ("offset" to list.items.size.toString()))
+                                val ids = list.items.mapTo(HashSet()) { it.id }
+                                val merged = list.copy(items = list.items + r.items.filter { it.id !in ids }, total = if (r.items.isEmpty()) list.items.size else r.total)
+                                if (places.data === list) { places.data = merged; app.cachePut(listKey, merged) }
+                            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { moreError = true }
+                        }
+                        Loading()
+                    }
                 }
             }
             places.error != null -> item { ErrorState(places.error ?: "", onRetry = { places.reload() }) }
@@ -294,6 +319,28 @@ private fun RainBars(w: Weather) {
     }
 }
 
+private fun round3(v: Double): String = (kotlin.math.round(v * 1000) / 1000).toString()
+
+/** 最近看過的地點（只存在這台裝置） */
+@Composable
+private fun RecentStrip(app: AppState) {
+    val c = Yo.colors
+    val list = app.session.recentPlaces
+    if (list.isEmpty()) return
+    SectionHeader(t("最近看過", "Recently viewed"), action = t("清除", "Clear"), onAction = { app.session.clearRecents() })
+    ChipRow {
+        list.take(10).forEach { r ->
+            Column(
+                Modifier.width(150.dp).clip(PixelCard).background(c.surface).clickable { app.navigate(Route.PlaceDetail(r.id)) }.padding(10.dp),
+            ) {
+                Text(r.name, style = Yo.type.small, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(r.sub, style = Yo.type.label, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+}
+
 /** 首頁「你附近」：每分鐘跟著位置更新 */
 @Composable
 private fun NearbyStrip(app: AppState) {
@@ -376,8 +423,8 @@ fun AdRow(app: AppState, ad: Ad) {
 @Composable
 fun PlaceListScreen(app: AppState, base: Map<String, String>) {
     val loc = app.currentLocation()
-    val params = base + (if (loc != null) mapOf("lat" to loc.first.toString(), "lng" to loc.second.toString()) else emptyMap()) + mapOf("limit" to "100")
-    val h = rememberLoad(app, params) { app.api.places(params) }
+    val params = base + (if (loc != null) mapOf("lat" to round3(loc.first), "lng" to round3(loc.second)) else emptyMap()) + mapOf("limit" to "100")
+    val h = rememberLoad(app, params, sticky = true, cacheKey = "list|$params") { app.api.places(params) }
     Loaded(h) { list ->
         LazyColumn(Modifier.fillMaxSize()) {
             item { Text(t("${list.total} 個地點", "${list.total} places"), style = Yo.type.small, color = Yo.colors.textMuted, modifier = Modifier.padding(16.dp)) }
@@ -390,15 +437,38 @@ fun PlaceListScreen(app: AppState, base: Map<String, String>) {
     }
 }
 
+/** 收藏：可以照加入時間或距離排，也可以直接在地圖上看 */
 @Composable
 fun FavoritesScreen(app: AppState) {
-    val h = rememberLoad(app, "fav") { app.api.favorites() }
+    val loc = app.currentLocation()
+    val h = rememberLoad(app, "fav") { app.api.favorites(loc?.first, loc?.second) }
+    var sort by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("new") }
+    var asMap by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     Loaded(h) { list ->
-        LazyColumn(Modifier.fillMaxSize()) {
-            if (list.items.isEmpty()) item { EmptyState(t("還沒有收藏的地點", "No saved places yet")) }
-            items(list.items, key = { it.id }) { p ->
-                PlaceRow(app, p)
-                Hairline(Modifier.padding(start = 16.dp))
+        if (list.items.isEmpty()) { EmptyState(t("還沒有收藏的地點，在店家頁按「收藏」就會出現在這裡", "No saved places yet")); return@Loaded }
+        val shown = if (sort == "near") list.items.sortedBy { it.distanceM ?: Int.MAX_VALUE } else list.items
+        Column(Modifier.fillMaxSize()) {
+            ChipRow(Modifier.padding(vertical = 8.dp)) {
+                Chip(t("最近收藏", "Newest"), sort == "new", { sort = "new" })
+                if (loc != null) Chip(t("離我最近", "Nearest"), sort == "near", { sort = "near" })
+                Chip(t("地圖", "Map"), asMap, { asMap = !asMap })
+            }
+            val geo = shown.filter { it.lat != null && it.lng != null && !it.closed }
+            if (asMap && geo.isNotEmpty()) {
+                val lat = (geo.minOf { it.lat!! } + geo.maxOf { it.lat!! }) / 2
+                val lng = (geo.minOf { it.lng!! } + geo.maxOf { it.lng!! }) / 2
+                val span = maxOf(geo.maxOf { it.lat!! } - geo.minOf { it.lat!! }, geo.maxOf { it.lng!! } - geo.minOf { it.lng!! })
+                cc.huhm.yotaipei.ui.PixelMap(
+                    app.api, lat, lng,
+                    remember(geo) { geo.map { p -> cc.huhm.yotaipei.ui.MapMarker(p.id, p.lat!!, p.lng!!, p.name, onClick = { app.navigate(Route.PlaceDetail(p.id)) }, sub = p.address) } },
+                    Modifier.fillMaxSize().padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                    zoom = cc.huhm.yotaipei.screens.zoomFor(span), me = app.liveLoc ?: loc, cluster = true,
+                )
+            } else LazyColumn(Modifier.fillMaxSize()) {
+                items(shown, key = { it.id }) { p ->
+                    PlaceRow(app, p)
+                    Hairline(Modifier.padding(start = 16.dp))
+                }
             }
         }
     }

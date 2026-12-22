@@ -36,6 +36,7 @@ async function decorate(db, rows, viewerId) {
     author: { id: r.account_id, username: r.username, displayName: r.display_name, verified: !!r.verified || !!r.official || isOfficial(r.username), avatarUrl: r.avatar_url || null },
     content: r.hidden ? '' : r.content,
     hidden: !!r.hidden,
+    deleted: !!r.hidden && !r.content && !r.image_url,
     imageUrl: r.hidden ? null : r.image_url || null,
     place: r.place_id ? { id: r.place_id, name: r.place_name, address: r.place_address } : null,
     placeText: r.place_id ? null : r.place_text || null,

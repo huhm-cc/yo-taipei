@@ -108,7 +108,7 @@ class LocationService : Service() {
         if (Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(NotificationChannel("location", "位置更新", NotificationManager.IMPORTANCE_MIN))
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val n: Notification = NotificationCompat.Builder(this, "location")
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("遊台北正在更新你的位置")
             .setContentText("位置只存在這支手機，不會上傳。可在「我的 → 設定」關閉")
             .setOngoing(true)
@@ -190,43 +190,117 @@ private fun installApk(ctx: Context, file: File): Boolean = runCatching {
 }.getOrDefault(false)
 
 // ---------------- 電台播放 ----------------
+// 整個 App 共用一個播放器；RadioService 把它接上系統的播放控制（通知、鎖定畫面、耳機按鍵），切到背景也會繼續播
 @SuppressLint("StaticFieldLeak")
-private var player: ExoPlayer? = null
+internal var player: ExoPlayer? = null
 
 private var radioGen = 0
+private var radioListener: Player.Listener? = null
+private var radioTitle = "UPop Radio"
+private var radioSubtitle = ""
+
+private fun radioMeta() = androidx.media3.common.MediaMetadata.Builder().setTitle(radioTitle).setArtist(radioSubtitle).setStation("UPop Radio").build()
+
+private fun ensurePlayer(ctx: Context): ExoPlayer = player ?: ExoPlayer.Builder(ctx)
+    .setAudioAttributes(
+        androidx.media3.common.AudioAttributes.Builder()
+            .setUsage(androidx.media3.common.C.USAGE_MEDIA)
+            .setContentType(androidx.media3.common.C.AUDIO_CONTENT_TYPE_SPEECH)
+            .build(),
+        true, // 電話、導航講話時自動暫停或降低音量
+    )
+    .setHandleAudioBecomingNoisy(true) // 拔耳機就暫停，不會突然外放
+    .setWakeMode(androidx.media3.common.C.WAKE_MODE_NETWORK)
+    .build().also { player = it }
 
 actual fun radioPlay(url: String, hls: Boolean, onState: (String) -> Unit) {
     val ctx = AndroidApp.context
-    radioStop()
     val gen = ++radioGen
-    val p = ExoPlayer.Builder(ctx).build().also { player = it }
+    val p = ensurePlayer(ctx)
+    radioListener?.let { p.removeListener(it) }
     val handler = Handler(Looper.getMainLooper())
     var tries = 0
-    val item = MediaItem.Builder().setUri(url).apply { if (hls) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) }.build()
-    p.addListener(object : Player.Listener {
-        override fun onPlaybackStateChanged(state: Int) {
+    fun item() = MediaItem.Builder().setUri(url).setMediaMetadata(radioMeta()).apply { if (hls) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) }.build()
+    val l = object : Player.Listener {
+        private fun report() {
             if (gen != radioGen) return
-            onState(when (state) { Player.STATE_BUFFERING -> "buffering"; Player.STATE_READY -> "playing"; Player.STATE_ENDED -> "buffering"; else -> "idle" })
-            if (state == Player.STATE_READY) tries = 0
+            onState(
+                when {
+                    !p.playWhenReady -> "paused"
+                    p.playbackState == Player.STATE_READY -> "playing"
+                    p.playbackState == Player.STATE_IDLE -> "idle"
+                    else -> "buffering"
+                },
+            )
         }
+        override fun onPlaybackStateChanged(state: Int) {
+            if (state == Player.STATE_READY) tries = 0
+            report()
+        }
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = report()
         override fun onPlayerError(error: PlaybackException) {
             if (gen != radioGen) return
             // 頻道剛醒來時播放清單是空的：等幾秒重試
             tries++
             if (tries > 15) { onState("error"); return }
             onState("buffering")
-            handler.postDelayed({ if (gen == radioGen && player === p) { p.setMediaItem(item); p.prepare(); p.playWhenReady = true } }, 4000)
+            handler.postDelayed({ if (gen == radioGen && player === p) { p.setMediaItem(item()); p.prepare(); p.playWhenReady = true } }, 4000)
         }
-    })
-    p.setMediaItem(item)
+    }
+    radioListener = l
+    p.addListener(l)
+    p.setMediaItem(item())
     p.prepare()
     p.playWhenReady = true
+    runCatching { ctx.startService(Intent(ctx, RadioService::class.java)) }
+}
+
+actual fun radioSetInfo(title: String, subtitle: String) {
+    if (title == radioTitle && subtitle == radioSubtitle) return
+    radioTitle = title
+    radioSubtitle = subtitle
+    val p = player ?: return
+    val cur = p.currentMediaItem ?: return
+    // 只換標題，不會打斷播放
+    runCatching { p.replaceMediaItem(p.currentMediaItemIndex, cur.buildUpon().setMediaMetadata(radioMeta()).build()) }
 }
 
 actual fun radioStop() {
     radioGen++
-    player?.let { it.stop(); it.release() }
+    val ctx = AndroidApp.context
+    runCatching { ctx.stopService(Intent(ctx, RadioService::class.java)) }
+    player?.let { p ->
+        radioListener?.let { p.removeListener(it) }
+        p.stop()
+        p.release()
+    }
+    radioListener = null
     player = null
+}
+
+/** 電台的背景播放服務：系統通知上有播放／暫停，鎖定畫面和耳機按鍵也能控制 */
+class RadioService : androidx.media3.session.MediaSessionService() {
+    private var session: androidx.media3.session.MediaSession? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        val p = player ?: run { stopSelf(); return }
+        setMediaNotificationProvider(
+            androidx.media3.session.DefaultMediaNotificationProvider.Builder(this).setChannelId("radio").build().apply { setSmallIcon(R.drawable.ic_notify) },
+        )
+        val open = PendingIntent.getActivity(this, 7, Intent(this, MainActivity::class.java).putExtra("path", "/radio").addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val s = androidx.media3.session.MediaSession.Builder(this, p).setSessionActivity(open).build()
+        session = s
+        addSession(s)
+    }
+
+    override fun onGetSession(controllerInfo: androidx.media3.session.MediaSession.ControllerInfo): androidx.media3.session.MediaSession? = session
+
+    override fun onDestroy() {
+        session?.release()
+        session = null
+        super.onDestroy()
+    }
 }
 
 actual fun radioProgramTimeMs(): Long? {
