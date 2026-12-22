@@ -213,7 +213,9 @@ fun MapScreen(app: AppState) {
         try {
             if (v.zoom >= 16.6f || openOnly) {
                 val r = app.api.nearbyShops(v.lat, v.lng, v.radiusM.coerceIn(150, 4000), grp, limit = 500, open = openOnly, lite = true)
-                shops = r.items; clusters = null; total = r.total; pending = r.pending
+                // 後端用圓形範圍查，家數只算畫面上看得到的
+                val inView = r.items.count { p -> p.lat != null && p.lng != null && p.lat in v.south..v.north && p.lng in v.west..v.east }
+                shops = r.items; clusters = null; total = if (r.items.size < r.total) maxOf(inView, r.total * inView / r.items.size.coerceAtLeast(1)) else inView; pending = r.pending
             } else {
                 val r = app.api.shopClusters(v.south, v.west, v.north, v.east, kotlin.math.round(v.zoom).toInt(), grp)
                 clusters = r.items; shops = emptyList(); total = r.total; pending = false

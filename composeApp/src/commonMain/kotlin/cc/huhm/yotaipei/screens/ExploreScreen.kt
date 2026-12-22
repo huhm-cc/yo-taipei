@@ -131,8 +131,9 @@ fun ExploreScreen(app: AppState) {
     val ads = rememberLoad(app, district) { app.api.ads(district) }
 
     LazyColumn(Modifier.fillMaxSize()) {
-        item { NowCard(app, district, crowd.data) }
-        item {
+        // 搜尋時把天氣、工具收起來，結果直接接在搜尋框下面
+        item(key = "now") { if (query.isBlank()) NowCard(app, district, crowd.data) else Spacer(Modifier.height(1.dp)) }
+        item(key = "search") {
             Spacer(Modifier.height(16.dp))
             Field(query, { query = it }, null, t("搜尋店家、景點、地址", "Search places or addresses"), Modifier.padding(horizontal = 16.dp), leading = Icons.Outlined.Search)
             if (query.isBlank() && app.session.recentSearches.isNotEmpty()) {
@@ -140,10 +141,12 @@ fun ExploreScreen(app: AppState) {
                 ChipRow { app.session.recentSearches.take(6).forEach { s -> Chip(s, false, { query = s; debounced = s }) } }
             }
             Spacer(Modifier.height(16.dp))
-            ToolsGrid(app)
-            Spacer(Modifier.height(20.dp))
-            RecentStrip(app)
-            NearbyStrip(app)
+            if (query.isBlank()) {
+                ToolsGrid(app)
+                Spacer(Modifier.height(20.dp))
+                RecentStrip(app)
+                NearbyStrip(app)
+            }
         }
         item {
             ChipRow {

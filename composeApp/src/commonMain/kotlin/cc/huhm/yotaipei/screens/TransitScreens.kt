@@ -114,6 +114,15 @@ private fun MetroPane(app: AppState) {
             if (nearest != null) { station = nearest.first.nameZh; lineId = nearest.second }
         }
     }
+    // 上次看的車站不在板南線時，路線也要跟著切過去
+    LaunchedEffect(lines.data) {
+        val all = lines.data?.lines.orEmpty()
+        if (station.isNotBlank() && all.firstOrNull { it.id == lineId }?.stations?.none { it.nameZh == station } == true) {
+            all.firstOrNull { ln -> ln.stations.any { it.nameZh == station } }?.let { lineId = it.id }
+        }
+    }
+    // 換站時先清掉，不要讓上一站的到站時間掛在新站名下面
+    LaunchedEffect(station) { board = null; boardError = null }
     LaunchedEffect(station, tick) {
         if (station.isBlank()) return@LaunchedEffect
         while (true) {
@@ -155,7 +164,7 @@ private fun MetroPane(app: AppState) {
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(t("往 ", "To ") + l.pick(e.destinationZh, e.destinationEn), style = Yo.type.bodyStrong, color = c.text)
-                                Text(e.lineId, style = Yo.type.small, color = c.textMuted)
+                                Text(all.firstOrNull { it.id == e.lineId }?.let { l.pick(it.nameZh, it.nameEn) } ?: e.lineId, style = Yo.type.small, color = c.textMuted)
                             }
                             Text(
                                 when (val m = e.etaMin) { null -> "—"; 0 -> t("進站", "Arriving"); else -> t("$m 分", "$m min") },

@@ -151,7 +151,7 @@ fun PlaceDetailScreen(app: AppState, id: String) {
                 if (transport != null) KeyValue(t("交通", "Getting there"), transport)
                 p.phone?.let { KeyValue(t("電話", "Phone"), it) }
                 p.infoText("rooms")?.let { KeyValue(t("房間數", "Rooms"), it) }
-                p.infoText("cuisine")?.let { KeyValue(t("料理", "Cuisine"), it) }
+                p.infoText("cuisine")?.let { cuisineText(it, l) }?.let { KeyValue(t("料理", "Cuisine"), it) }
                 p.infoText("note")?.let { KeyValue(t("備註", "Note"), it) }
                 p.area?.let { KeyValue(t("商圈", "Area"), l.pick(it.nameZh, it.nameEn)) }
                 val mrt = p.mrt
@@ -338,4 +338,37 @@ private fun ClosureDialog(app: AppState, placeId: String, onUpdate: (ReportSumma
             }
         }, Modifier.fillMaxWidth(), enabled = note.isNotBlank())
     }
+}
+
+/** OpenStreetMap 的料理種類是英文代碼（breakfast;noodle），中文介面換成中文；沒對到的不顯示代碼 */
+private val CUISINE_ZH = mapOf(
+    "chinese" to "中式", "taiwanese" to "台灣菜", "japanese" to "日式", "korean" to "韓式", "thai" to "泰式", "vietnamese" to "越南菜",
+    "indian" to "印度菜", "italian" to "義式", "french" to "法式", "american" to "美式", "mexican" to "墨西哥菜", "western" to "西式",
+    "asian" to "亞洲菜", "international" to "各國料理", "hong_kong" to "港式", "cantonese" to "粵菜", "sichuan" to "川菜", "hakka" to "客家菜",
+    "indonesian" to "印尼菜", "malaysian" to "馬來西亞菜", "singaporean" to "新加坡菜", "spanish" to "西班牙菜", "german" to "德式", "turkish" to "土耳其菜",
+    "mediterranean" to "地中海菜", "middle_eastern" to "中東菜", "burmese" to "緬甸菜", "european" to "歐式", "breakfast" to "早餐", "brunch" to "早午餐",
+    "burger" to "漢堡", "pizza" to "披薩", "pasta" to "義大利麵", "sandwich" to "三明治", "steak_house" to "牛排", "steak" to "牛排",
+    "chicken" to "雞肉料理", "fried_chicken" to "炸雞", "seafood" to "海鮮", "fish" to "魚料理", "noodle" to "麵食", "noodles" to "麵食",
+    "beef_noodle" to "牛肉麵", "beef_noodle_soup" to "牛肉麵", "ramen" to "拉麵", "udon" to "烏龍麵", "soba" to "蕎麥麵", "sushi" to "壽司",
+    "donburi" to "丼飯", "curry" to "咖哩", "tonkatsu" to "豬排", "tempura" to "天婦羅", "yakiniku" to "燒肉", "yakitori" to "串燒",
+    "teppanyaki" to "鐵板燒", "izakaya" to "居酒屋", "okonomiyaki" to "大阪燒", "takoyaki" to "章魚燒", "barbecue" to "燒烤", "bbq" to "燒烤",
+    "grill" to "燒烤", "hotpot" to "火鍋", "hot_pot" to "火鍋", "shabu-shabu" to "涮涮鍋", "dumpling" to "水餃", "dumplings" to "水餃",
+    "dim_sum" to "港式點心", "buffet" to "吃到飽", "rice" to "飯類", "fried_rice" to "炒飯", "bento" to "便當", "lunch_box" to "便當",
+    "soup" to "湯品", "congee" to "粥", "porridge" to "粥", "goose" to "鵝肉", "duck" to "鴨肉", "pork" to "豬肉料理",
+    "beef" to "牛肉料理", "lamb" to "羊肉料理", "mutton" to "羊肉料理", "tofu" to "豆腐", "stinky_tofu" to "臭豆腐", "oyster" to "蚵仔料理",
+    "vegetarian" to "素食", "vegan" to "全素", "salad" to "沙拉", "local" to "在地小吃", "regional" to "在地料理", "snack" to "小吃",
+    "street_food" to "小吃", "fast_food" to "速食", "kebab" to "沙威瑪", "coffee_shop" to "咖啡", "coffee" to "咖啡", "tea" to "茶飲",
+    "bubble_tea" to "手搖飲", "juice" to "果汁", "dessert" to "甜點", "cake" to "蛋糕", "ice_cream" to "冰淇淋", "shaved_ice" to "剉冰",
+    "donut" to "甜甜圈", "waffle" to "鬆餅", "pancake" to "鬆餅", "crepe" to "可麗餅", "bakery" to "烘焙", "bagel" to "貝果",
+    "bread" to "麵包", "egg_roll" to "蛋餅", "diner" to "簡餐", "fusion" to "創意料理", "bar" to "酒吧", "beer" to "啤酒",
+)
+
+private fun cuisineText(raw: String, l: Lang): String? {
+    val parts = raw.split(';', ',').map { it.trim() }.filter { it.isNotEmpty() }
+    val out = if (l == Lang.ZH) {
+        parts.mapNotNull { k -> if (k.any { it.code > 0x2E80 }) k else CUISINE_ZH[k.lowercase().replace(' ', '_')] }
+    } else {
+        parts.map { it.replace('_', ' ') }
+    }
+    return out.distinct().joinToString(if (l == Lang.ZH) "、" else ", ").ifBlank { null }
 }

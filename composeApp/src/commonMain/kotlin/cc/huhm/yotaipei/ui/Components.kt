@@ -29,6 +29,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -271,6 +273,13 @@ fun Field(
                     visualTransformation = if (password) PasswordVisualTransformation() else VisualTransformation.None,
                     keyboardOptions = KeyboardOptions(keyboardType = if (password) KeyboardType.Password else keyboardType),
                     modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            // 搜尋框：一鍵清空
+            if (leading != null && singleLine && !password && value.isNotEmpty()) {
+                Icon(
+                    Icons.Outlined.Close, t("清除", "Clear"),
+                    Modifier.clickable { onValueChange("") }.padding(start = 8.dp).size(18.dp), tint = c.textMuted,
                 )
             }
         }
