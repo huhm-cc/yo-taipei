@@ -145,6 +145,9 @@ export function elementToShop(el, t = Date.now()) {
   if (tags.cuisine) info.cuisine = tags.cuisine;
   if (tags.branch) info.branch = tags.branch;
   if (tags.level) info.level = tags.level;
+  // 這筆資料最後一次有人更新的日期（顯示在地點頁，讓人知道資料多新）
+  const edited = String(tags.check_date || tags['survey:date'] || el.timestamp || '').slice(0, 10);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(edited)) info.edited = edited;
   return {
     id: `shop-${el.type[0]}${el.id}`,
     source: 'osm',
@@ -168,18 +171,36 @@ export function elementToShop(el, t = Date.now()) {
   };
 }
 
+/** 用 source_ref（node/123）查這些物件現在的樣子；查不到（連線失敗）會丟錯，不會當成「不存在」 */
+export async function elementsByRef(refs, timeoutMs = 180_000) {
+  const ids = { node: [], way: [], relation: [] };
+  for (const r of refs) { const [t, id] = String(r || '').split('/'); if (ids[t] && /^\d+$/.test(id)) ids[t].push(id); }
+  const sel = Object.entries(ids).filter(([, v]) => v.length).map(([t, v]) => `${t}(id:${v.join(',')});`).join('');
+  if (!sel) return new Map();
+  const els = await overpass(`[out:json][timeout:150];(${sel});out center meta;`, fetch, timeoutMs);
+  return new Map(els.map((e) => [`${e.type}/${e.id}`, e]));
+}
+
 export const SHOP_COLS = ['id', 'source', 'source_ref', 'name', 'name_en', 'type_label', 'category', 'grp', 'district_id', 'address', 'phone', 'hours', 'website', 'lat', 'lng', 'tags', 'info_json', 'closed', 'created_at', 'updated_at'];
 
-/** 寫入或更新商家（以 source_ref 為準，不覆蓋使用者建立的資料） */
+/** 管理員核准過的修改（locked）不會被每週匯入蓋掉；OSM 沒寫的欄位保留原本的 */
+const keep = (c) => `CASE WHEN COALESCE(shops.locked, '') LIKE '%,${c},%' THEN shops.${c} ELSE COALESCE(excluded.${c}, shops.${c}) END`;
+
+/**
+ * 寫入或更新商家（以 source_ref 為準，不覆蓋使用者建立的資料）
+ * closed_by = 'osm' 的是資料來源說歇業的：又出現就恢復；管理員、使用者或網路查到的歇業不會自己恢復
+ */
 export function upsertStatement(row) {
   const r = { created_at: row.updated_at, ...row };
   const cols = SHOP_COLS;
   return {
     sql: `INSERT INTO shops (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})
-      ON CONFLICT(id) DO UPDATE SET name = excluded.name, name_en = excluded.name_en, type_label = excluded.type_label, category = excluded.category, grp = excluded.grp,
-        district_id = COALESCE(excluded.district_id, shops.district_id), address = COALESCE(excluded.address, shops.address), phone = COALESCE(excluded.phone, shops.phone),
-        hours = COALESCE(excluded.hours, shops.hours), website = COALESCE(excluded.website, shops.website), lat = excluded.lat, lng = excluded.lng, tags = excluded.tags,
-        info_json = excluded.info_json, closed = MAX(shops.closed, excluded.closed), updated_at = excluded.updated_at
+      ON CONFLICT(id) DO UPDATE SET name = ${keep('name')}, name_en = excluded.name_en, type_label = excluded.type_label, category = excluded.category, grp = excluded.grp,
+        district_id = COALESCE(excluded.district_id, shops.district_id), address = ${keep('address')}, phone = ${keep('phone')},
+        hours = ${keep('hours')}, website = ${keep('website')}, lat = excluded.lat, lng = excluded.lng, tags = excluded.tags,
+        info_json = excluded.info_json, updated_at = excluded.updated_at,
+        closed = CASE WHEN excluded.closed = 1 THEN 1 WHEN shops.closed_by = 'osm' THEN 0 ELSE shops.closed END,
+        closed_by = CASE WHEN excluded.closed = 1 THEN COALESCE(shops.closed_by, 'osm') WHEN shops.closed_by = 'osm' THEN NULL ELSE shops.closed_by END
       WHERE shops.source = 'osm'`,
     args: cols.map((c) => r[c] ?? null),
   };

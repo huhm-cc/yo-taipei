@@ -1,7 +1,7 @@
 // 店家／景點資料庫：搜尋、篩選（營業中、商圈、捷運線、預算、標籤）、附近、隨機、懶人包、回報、收藏、打卡
 import { bad, notFound, now, readJson, uid, tooMany, assertClean, DISTRICT_IDS } from './util.js';
 import { requireAccount, currentAccount } from './auth.js';
-import { isOpenAt } from './hours.js';
+import { isOpenAt, hoursStatus, weekTable } from './hours.js';
 import { AREAS, THEMES, NIGHT_MARKETS, SHELTERS } from './guides.js';
 import { getStations } from './transit.js';
 import { searchShopRows, promoteShop, getShopRow, fillAddress } from './shops.js';
@@ -51,19 +51,24 @@ function nearestStation(r, stations) {
   return best && best.distanceM <= 1500 ? best : null;
 }
 
-/** 整理地址：去掉郵遞區號、重複的縣市區名 */
-/** 最後確認時間：人工／網路檢查過的日期，否則用資料更新時間 */
+/** 資料日期：真的查到結果（checked_via）的日期，其次是來源最後一次有人更新的日期 */
 function checkedAt(r) {
   try {
-    const d = JSON.parse(r.info_json || '{}').closed_checked;
-    if (d) return Date.parse(`${d}T00:00:00+08:00`) || r.updated_at || null;
+    const info = JSON.parse(r.info_json || '{}');
+    if (info.closed_checked && info.checked_via) return Date.parse(`${info.closed_checked}T00:00:00+08:00`) || r.updated_at || null;
+    if (info.edited) return Date.parse(`${info.edited}T00:00:00+08:00`) || r.updated_at || null;
   } catch { /* ignore */ }
   return r.updated_at || null;
 }
 
+/** 大台北範圍（含桃園、基隆），打卡與新增地點用 */
+export const inRegion = (lat, lng) => lat >= 24.5 && lat <= 25.35 && lng >= 120.9 && lng <= 122.1;
+
+/** 整理地址：去掉郵遞區號、重複的縣市區名 */
+
 export function cleanAddress(a) {
   if (!a) return null;
-  let s = String(a).replace(/\s+/g, '').replace(/^(\d{3,6})/, '').replace(/(市|縣)(\d{3,6})/g, '$1');
+  let s = String(a).replace(/\s+/g, '').replace(/^\d{3,6}(?=[臺台新桃基高][北中南東園竹隆雄]|.{1,3}區)/, '').replace(/(市|縣)(\d{3,6})/g, '$1');
   s = s.replace(/\d{3,6}(?=[臺台新桃基][北竹園隆])/g, '');
   const m = /^([臺台].{1,2}[市縣])?(.{1,3}區)?/.exec(s);
   const head = m ? m[0] : '';
@@ -76,11 +81,13 @@ export function cleanAddress(a) {
   return s || null;
 }
 
-export function mapPlace(r, { stations, lat, lng, t = now(), summary } = {}) {
+export function mapPlace(r, { stations, lat, lng, t = now(), summary, detail = false } = {}) {
   let info = {};
   try { info = JSON.parse(r.info_json || '{}'); } catch { /* ignore */ }
   const tags = tagsOf(r);
   if (summary?.tags) for (const x of summary.tags) if (!tags.includes(x)) tags.push(x);
+  const hs = r.hours ? hoursStatus(r.hours, t) : { open: null, until: null, soon: false, nextDay: null, nextTime: null };
+  const reportedClosed = summary?.openToday === false;
   return {
     id: r.id,
     source: r.source,
@@ -102,7 +109,12 @@ export function mapPlace(r, { stations, lat, lng, t = now(), summary } = {}) {
     descEn: r.desc_en || '',
     info,
     marketId: r.market_id || null,
-    openNow: summary?.openToday === false ? false : isOpenAt(r.hours, t),
+    openNow: reportedClosed ? false : hs.open,
+    openUntil: reportedClosed ? null : hs.until,
+    closingSoon: !reportedClosed && hs.soon,
+    opensInDays: reportedClosed ? null : hs.nextDay,
+    opensAt: reportedClosed ? null : hs.nextTime,
+    week: detail && r.hours ? weekTable(r.hours, t) : null,
     distanceM: Number.isFinite(lat) ? distanceM(lat, lng, r.lat, r.lng) : null,
     mrt: nearestStation(r, stations),
     area: areaOf(r),
@@ -185,10 +197,10 @@ export async function listPlaces({ db, env, url }) {
   const stations = await stationsMaybe(env, true);
   const ctx = { stations, t };
   let rows = (await loadPlaces(db)).filter((r) => matchesFilter(r, f, ctx));
-  if (f.q && offset === 0) {
-    // 搜尋時也找全台北商家資料庫
-    const seen = new Set(rows.map((r) => r.name));
-    const extra = (await searchShopRows(db, f.q, 60).catch(() => [])).filter((r) => !seen.has(r.name) && matchesFilter(r, f, ctx));
+  if (f.q) {
+    // 搜尋時也找全台北商家資料庫（每一頁都用同一份結果，翻頁才不會少）
+    const near = (r) => rows.some((p) => p.name === r.name && (distanceM(p.lat, p.lng, r.lat, r.lng) ?? 1e9) < 60);
+    const extra = (await searchShopRows(db, f.q, 200, hasLoc ? { lat, lng } : null).catch(() => [])).filter((r) => matchesFilter(r, f, ctx) && !near(r));
     rows = rows.concat(extra);
   }
   if (hasLoc) {
@@ -199,7 +211,7 @@ export async function listPlaces({ db, env, url }) {
   } else {
     // 編輯整理的放前面，其次有描述／座標的
     const score = (r) => (r.source === 'curated' ? 0 : 1) + (Number.isFinite(r.lat) ? 0 : 1);
-    rows.sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name, 'zh-Hant'));
+    rows.sort((a, b) => score(a) - score(b) || a.name.localeCompare(b.name, 'zh-Hant') || (a.id < b.id ? -1 : 1));
   }
   const total = rows.length;
   const items = rows.slice(offset, offset + limit).map((r) => mapPlace(r, { stations, lat: hasLoc ? lat : NaN, lng, t }));
@@ -238,7 +250,7 @@ export async function getPlace({ db, env, params, request, url }) {
   const lat = Number(url.searchParams.get('lat'));
   const lng = Number(url.searchParams.get('lng'));
   const [stations, summary, acc] = await Promise.all([stationsMaybe(env, true), reportSummary(db, r.id), currentAccount(request, db, env)]);
-  const place = mapPlace(r, { stations, lat, lng, summary });
+  const place = mapPlace(r, { stations, lat, lng, summary, detail: true });
   let favorite = false;
   if (acc) favorite = !!(await db.first('SELECT 1 AS x FROM favorites WHERE account_id = ? AND place_id = ?', [acc.id, r.id]));
   const threads = await db.all(
@@ -311,8 +323,17 @@ export async function matchPlace(db, text) {
 export async function suggestPlaces({ db, url }) {
   const q = (url.searchParams.get('q') || '').trim().toLowerCase();
   if (q.length < 1) return { items: [] };
-  const rows = (await loadPlaces(db)).filter((r) => `${r.name} ${r.name_en || ''} ${r.address || ''}`.toLowerCase().includes(q)).slice(0, 8);
-  return { items: rows.map((r) => ({ id: r.id, name: r.name, address: r.address, category: r.category })) };
+  let rows = (await loadPlaces(db)).filter((r) => `${r.name} ${r.name_en || ''} ${r.address || ''}`.toLowerCase().includes(q)).slice(0, 8);
+  if (rows.length < 12 && q.length >= 2) {
+    // 全部商家也能選（近的排前面）
+    const lat = Number(url.searchParams.get('lat'));
+    const lng = Number(url.searchParams.get('lng'));
+    const ids = new Set(rows.map((r) => r.id));
+    const more = await searchShopRows(db, q, 16, lat && Number.isFinite(lat) ? { lat, lng } : null).catch(() => []);
+    rows = rows.concat(more.filter((r) => !ids.has(r.id) && !rows.some((p) => p.name === r.name && (distanceM(p.lat, p.lng, r.lat, r.lng) ?? 1e9) < 60)));
+  }
+  rows = rows.slice(0, 12);
+  return { items: rows.map((r) => ({ id: r.id, name: r.name, address: cleanAddress(r.address), category: r.category })) };
 }
 
 export async function reportPlace({ db, env, request, params }) {
@@ -333,9 +354,10 @@ export async function reportPlace({ db, env, request, params }) {
   if (kind === 'gone') {
     // 管理員回報，或 2 個不同的人回報「這家店不在了」→ 從清單和地圖拿掉
     const n = (await db.first("SELECT COUNT(DISTINCT account_id) AS n FROM place_reports WHERE place_id = ? AND kind = 'gone' AND created_at > ?", [params.id, t - 90 * 86_400_000]))?.n || 0;
-    if (acc.is_admin || n >= 2) {
-      await db.execute('UPDATE places SET closed = 1 WHERE id = ?', [params.id]);
-      await db.execute('UPDATE shops SET closed = 1 WHERE id = ?', [params.id]);
+    if (acc.isAdmin || n >= 2) {
+      const by = acc.isAdmin ? 'admin' : 'user';
+      await db.execute('UPDATE places SET closed = 1, closed_by = ? WHERE id = ?', [by, params.id]);
+      await db.execute('UPDATE shops SET closed = 1, closed_by = ? WHERE id = ?', [by, params.id]);
       invalidatePlaces();
       return { ok: true, closed: true, reports: await reportSummary(db, params.id) };
     }
@@ -369,13 +391,20 @@ export async function createPlace({ db, env, request }) {
   return { id };
 }
 
-export async function listFavorites({ db, env, request }) {
+export async function listFavorites({ db, env, request, url }) {
   const acc = await requireAccount(request, db, env);
   const ids = (await db.all('SELECT place_id FROM favorites WHERE account_id = ? ORDER BY created_at DESC', [acc.id])).map((r) => r.place_id);
-  const rows = await loadPlaces(db);
+  // 已歇業的也要列出來（標示歇業），不能默默消失
+  const rows = [];
+  for (let i = 0; i < ids.length; i += 200) {
+    const part = ids.slice(i, i + 200);
+    rows.push(...(await db.all(`SELECT * FROM places WHERE id IN (${part.map(() => '?').join(',')})`, part)));
+  }
+  const lat = url ? Number(url.searchParams.get('lat')) : NaN;
+  const lng = url ? Number(url.searchParams.get('lng')) : NaN;
   const stations = await stationsMaybe(env, true);
   const byId = new Map(rows.map((r) => [r.id, r]));
-  return { items: ids.map((id) => byId.get(id)).filter(Boolean).map((r) => mapPlace(r, { stations })) };
+  return { items: ids.map((id) => byId.get(id)).filter(Boolean).map((r) => mapPlace(r, { stations, lat: lat || NaN, lng })) };
 }
 
 export async function addFavorite({ db, env, request, params }) {
@@ -398,6 +427,8 @@ export async function checkin({ db, env, request }) {
   const body = await readJson(request, 10_000);
   let place = null;
   if (body.placeId) {
+    // 附近商店（shops）也能打卡：先複製進 places
+    if (await promoteShop(db, String(body.placeId))) invalidatePlaces();
     place = await db.first('SELECT id, name, lat, lng FROM places WHERE id = ?', [String(body.placeId)]);
     if (!place) throw notFound('找不到這個地點');
   }
@@ -405,7 +436,7 @@ export async function checkin({ db, env, request }) {
   const lng = Number.isFinite(Number(body.lng)) ? Number(body.lng) : place?.lng ?? null;
   const label = String(body.label || place?.name || '').trim().slice(0, 60);
   if (!label) throw bad('請選擇打卡地點');
-  if (lat !== null && (lat < 24.9 || lat > 25.25 || lng < 121.4 || lng > 121.7)) throw bad('座標不在台北市範圍內');
+  if (lat !== null && !inRegion(lat, lng)) throw bad('這個位置不在大台北範圍內');
   const t = now();
   if (place) {
     const dup = await db.first('SELECT id FROM checkins WHERE account_id = ? AND place_id = ? AND created_at > ?', [acc.id, place.id, t - 3600_000]);

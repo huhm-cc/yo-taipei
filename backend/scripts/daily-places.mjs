@@ -38,10 +38,10 @@ for (const r of rows) {
   // OSM 超過 4 年沒人更新、也沒有確認日期的，可能已經不在了，先跳過
   const meta = await osmMeta(r.source_ref);
   if (meta?.stale) { console.log(`略過（資料太舊）：${r.name}`); continue; }
-  const ev = await looksClosed(r.name, /(.{1,3}區)/.exec(r.address || '')?.[1]);
+  const { evidence: ev } = await looksClosed(r.name, /(.{1,3}區)/.exec(r.address || '')?.[1]);
   if (ev) {
     console.log(`略過（網路上說已歇業）：${r.name}｜${ev}`);
-    await db.execute('UPDATE shops SET closed = 1 WHERE id = ?', [r.id]);
+    await db.execute("UPDATE shops SET closed = 1, closed_by = 'web' WHERE id = ?", [r.id]);
     continue;
   }
   if ((perCat[r.grp] || 0) >= 2) continue;

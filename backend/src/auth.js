@@ -81,8 +81,9 @@ export function clientIp(request) {
 async function createSession(db, accountId, request) {
   const token = randomToken();
   const t = now();
-  await db.execute('INSERT INTO sessions (token_hash, account_id, created_at, expires_at, client) VALUES (?, ?, ?, ?, ?)', [
-    await sha256Hex(token), accountId, t, t + SESSION_DAYS * 86_400_000, (request.headers.get('user-agent') || '').slice(0, 120),
+  const app = request.headers.get('x-client') === 'android' ? 'app:android ' : '';
+  await db.execute('INSERT INTO sessions (token_hash, account_id, created_at, expires_at, client, last_seen) VALUES (?, ?, ?, ?, ?, ?)', [
+    await sha256Hex(token), accountId, t, t + SESSION_DAYS * 86_400_000, `${app}${request.headers.get('user-agent') || ''}`.slice(0, 200), t,
   ]);
   return token;
 }
@@ -157,12 +158,14 @@ function bearer(request) {
 export async function currentAccount(request, db, env) {
   const token = bearer(request);
   if (!token || token.length !== 64) return null;
+  const hash = await sha256Hex(token);
   const row = await db.first(
-    'SELECT a.* FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.expires_at > ?',
-    [await sha256Hex(token), now()],
+    'SELECT a.*, s.last_seen AS session_seen FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_hash = ? AND s.expires_at > ?',
+    [hash, now()],
   );
   if (!row || row.banned_at) return null;
   const t = now();
+  if (t - (row.session_seen || 0) > 3600_000) db.execute('UPDATE sessions SET last_seen = ? WHERE token_hash = ?', [t, hash]).catch(() => {});
   if (t - row.last_seen > 3600_000) db.execute('UPDATE accounts SET last_seen = ? WHERE id = ?', [t, row.id]).catch(() => {});
   return publicAccount(row, env);
 }
@@ -185,6 +188,35 @@ export async function requireAdmin(request, db, env) {
 export async function logout({ request, db }) {
   const token = bearer(request);
   if (token) await db.execute('DELETE FROM sessions WHERE token_hash = ?', [await sha256Hex(token)]);
+  return { ok: true };
+}
+
+/** 把 User-Agent 變成看得懂的裝置名稱 */
+export function deviceName(client) {
+  const s = String(client || '');
+  if (s.startsWith('app:android') || /ktor|okhttp/i.test(s)) return 'Android App';
+  const os = /iPhone/.test(s) ? 'iPhone' : /iPad/.test(s) ? 'iPad' : /Android/.test(s) ? 'Android' : /Windows/.test(s) ? 'Windows' : /Mac OS X|Macintosh/.test(s) ? 'Mac' : /CrOS/.test(s) ? 'ChromeOS' : /Linux/.test(s) ? 'Linux' : '';
+  const br = /Edg\//.test(s) ? 'Edge' : /OPR\//.test(s) ? 'Opera' : /SamsungBrowser/.test(s) ? 'Samsung Internet' : /Firefox\//.test(s) ? 'Firefox' : /Chrome\//.test(s) ? 'Chrome' : /Safari\//.test(s) ? 'Safari' : '';
+  return [br, os].filter(Boolean).join(' · ') || '其他裝置';
+}
+
+/** GET /api/me/sessions —— 目前登入中的裝置 */
+export async function listSessions({ request, db, env }) {
+  const acc = await requireAccount(request, db, env);
+  const mine = await sha256Hex(bearer(request));
+  const rows = await db.all('SELECT token_hash, created_at, last_seen, client FROM sessions WHERE account_id = ? AND expires_at > ? ORDER BY COALESCE(last_seen, created_at) DESC LIMIT 50', [acc.id, now()]);
+  return { items: rows.map((r) => ({ id: r.token_hash.slice(0, 20), device: deviceName(r.client), createdAt: r.created_at, lastSeen: r.last_seen || r.created_at, current: r.token_hash === mine })) };
+}
+
+/** DELETE /api/me/sessions/:id —— 登出某個裝置；id = others 時登出其他所有裝置 */
+export async function endSession({ request, db, env, params }) {
+  const acc = await requireAccount(request, db, env);
+  const mine = await sha256Hex(bearer(request));
+  if (params.id === 'others') await db.execute('DELETE FROM sessions WHERE account_id = ? AND token_hash <> ?', [acc.id, mine]);
+  else {
+    if (!/^[0-9a-f]{20}$/.test(params.id)) throw bad('找不到這個裝置');
+    await db.execute('DELETE FROM sessions WHERE account_id = ? AND substr(token_hash, 1, 20) = ?', [acc.id, params.id]);
+  }
   return { ok: true };
 }
 
@@ -273,8 +305,12 @@ export async function deleteAccount({ request, db, env }) {
   await Promise.all(files.map((f) => (f.r2_key.startsWith('kv:') ? env.IMAGES_KV?.delete(f.r2_key.slice(3)) : env.IMAGES?.delete(f.r2_key))).filter(Boolean)).catch(() => {});
   // Turso 的 PRAGMA foreign_keys 不一定開啟，逐表刪除確保乾淨
   await db.batch([
-    { sql: 'DELETE FROM thread_likes WHERE account_id = ?', args: [id] },
-    { sql: 'UPDATE threads SET like_count = (SELECT COUNT(*) FROM thread_likes WHERE thread_id = threads.id) WHERE id IN (SELECT thread_id FROM thread_likes WHERE account_id = ?)', args: [id] },
+    // 先把別人貼文上的讚數、回覆數、轉發數扣掉，再刪資料
+    { sql: 'UPDATE threads SET like_count = MAX(like_count - 1, 0) WHERE id IN (SELECT thread_id FROM thread_likes WHERE account_id = ?)', args: [id] },
+    { sql: 'UPDATE threads SET reply_count = MAX(reply_count - (SELECT COUNT(*) FROM threads c WHERE c.parent_id = threads.id AND c.account_id = ?), 0) WHERE id IN (SELECT parent_id FROM threads WHERE account_id = ? AND parent_id IS NOT NULL)', args: [id, id] },
+    { sql: 'UPDATE threads SET repost_count = MAX(repost_count - 1, 0) WHERE id IN (SELECT repost_of FROM threads WHERE account_id = ? AND repost_of IS NOT NULL)', args: [id] },
+    { sql: 'DELETE FROM thread_likes WHERE account_id = ? OR thread_id IN (SELECT id FROM threads WHERE account_id = ?)', args: [id, id] },
+    { sql: 'DELETE FROM thread_reports WHERE thread_id IN (SELECT id FROM threads WHERE account_id = ?)', args: [id] },
     { sql: 'DELETE FROM threads WHERE repost_of IN (SELECT id FROM threads WHERE account_id = ?)', args: [id] },
     { sql: 'DELETE FROM threads WHERE parent_id IN (SELECT id FROM threads WHERE account_id = ?)', args: [id] },
     { sql: 'UPDATE threads SET quote_id = NULL WHERE quote_id IN (SELECT id FROM threads WHERE account_id = ?)', args: [id] },
@@ -292,7 +328,9 @@ export async function deleteAccount({ request, db, env }) {
     { sql: 'DELETE FROM auth_tokens WHERE account_id = ?', args: [id] },
     { sql: 'DELETE FROM thread_reports WHERE account_id = ?', args: [id] },
     { sql: 'UPDATE support_tickets SET account_id = NULL WHERE account_id = ?', args: [id] },
-    { sql: "UPDATE places SET created_by = NULL WHERE created_by = ?", args: [id] },
+    { sql: 'UPDATE places SET created_by = NULL WHERE created_by = ?', args: [id] },
+    { sql: 'UPDATE shops SET created_by = NULL WHERE created_by = ?', args: [id] },
+    { sql: 'UPDATE place_edits SET account_id = NULL WHERE account_id = ?', args: [id] },
     { sql: 'DELETE FROM sessions WHERE account_id = ?', args: [id] },
     { sql: 'DELETE FROM accounts WHERE id = ?', args: [id] },
   ]);

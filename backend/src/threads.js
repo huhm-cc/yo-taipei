@@ -1,9 +1,10 @@
 // 串文（類 Threads）：發文、回覆樹、引用、轉發、按讚、追蹤、個人頁、圖片上傳
-import { bad, notFound, forbidden, now, readJson, uid, tooMany, assertClean, HttpError, isHttpUrl } from './util.js';
+import { bad, notFound, forbidden, now, readJson, uid, tooMany, assertClean, HttpError } from './util.js';
 import { requireAccount, currentAccount, requireAdmin, isOfficial } from './auth.js';
 import { notify } from './push.js';
 import { throttle } from './auth.js';
-import { matchPlace } from './places.js';
+import { matchPlace, invalidatePlaces } from './places.js';
+import { promoteShop, likeEsc } from './shops.js';
 
 const MAX_LEN = 500;
 const DATA_URL_RE = /^data:(image\/(?:png|jpe?g|gif|webp));base64,([A-Za-z0-9+/=\s]+)$/;
@@ -109,15 +110,21 @@ export async function getThread({ db, env, request, params }) {
   return { thread: main, ancestors: anc, replies: reps.map((r) => ({ ...r, firstReply: kidByParent.get(r.id) || null })) };
 }
 
-export async function createThread({ db, env, request, waitUntil }) {
+export async function createThread({ db, env, request, url, waitUntil }) {
   const acc = await requireAccount(request, db, env);
   await throttle(db, `post:${acc.id}`, 15, 600_000);
   const body = await readJson(request, 20_000);
   const content = String(body.content || '').trim();
-  const imageUrl = body.imageUrl ? String(body.imageUrl) : null;
+  let imageUrl = body.imageUrl ? String(body.imageUrl) : null;
   if (!content && !imageUrl) throw bad('請輸入內容');
   if (content.length > MAX_LEN) throw bad(`內容最多 ${MAX_LEN} 個字`);
-  if (imageUrl && !isHttpUrl(imageUrl)) throw bad('圖片網址不正確');
+  if (imageUrl) {
+    // 只接受自己上傳到遊台北的圖片（外站圖片會讓對方網站知道誰看過貼文）
+    const m = /\/api\/uploads\/(img[-_][A-Za-z0-9_-]+)$/.exec(imageUrl);
+    const up = m && (await db.first('SELECT id FROM uploads WHERE id = ? AND account_id = ?', [m[1], acc.id]));
+    if (!up) throw bad('圖片不正確，請重新選一張');
+    imageUrl = `${url.origin}/api/uploads/${up.id}`;
+  }
   const placeText = body.placeText ? String(body.placeText).trim().slice(0, 120) : null;
   assertClean(content, placeText);
   const t = now();
@@ -136,7 +143,13 @@ export async function createThread({ db, env, request, waitUntil }) {
     quoteId = q.id;
     quoteOwner = q.account_id;
   }
-  const place = placeText ? await matchPlace(db, placeText) : null;
+  // 從清單選的地點直接用 id（全部商家都能標）；手打的才用名稱比對
+  let place = null;
+  if (body.placeId) {
+    if (await promoteShop(db, String(body.placeId))) invalidatePlaces();
+    place = await db.first('SELECT id, name FROM places WHERE id = ?', [String(body.placeId)]);
+  }
+  if (!place && placeText) place = await matchPlace(db, placeText);
   const id = uid('th');
   const stmts = [{
     sql: `INSERT INTO threads (id, account_id, parent_id, root_id, quote_id, repost_of, content, image_url, place_id, place_text, like_count, reply_count, repost_count, hidden, created_at)
@@ -157,11 +170,22 @@ export async function deleteThread({ db, env, request, params }) {
   const row = await db.first('SELECT id, account_id, parent_id, repost_of FROM threads WHERE id = ?', [params.id]);
   if (!row) throw notFound('找不到這則串文');
   if (row.account_id !== acc.id && !acc.isAdmin) throw forbidden('只能刪除自己的串文');
+  const hasReplies = !row.repost_of && (await db.first('SELECT 1 AS x FROM threads WHERE parent_id = ? LIMIT 1', [row.id]));
+  if (hasReplies) {
+    // 底下還有別人的回覆：內容全部清掉，只留空殼，回覆才不會變成單獨的貼文跑到動態裡
+    await db.batch([
+      { sql: 'DELETE FROM thread_likes WHERE thread_id = ?', args: [row.id] },
+      { sql: 'DELETE FROM threads WHERE repost_of = ?', args: [row.id] },
+      { sql: "UPDATE thread_reports SET status = 'resolved' WHERE thread_id = ? AND status = 'open'", args: [row.id] },
+      { sql: "UPDATE threads SET content = '', image_url = NULL, place_id = NULL, place_text = NULL, quote_id = NULL, hidden = 1, like_count = 0, repost_count = 0 WHERE id = ?", args: [row.id] },
+    ]);
+    return { ok: true };
+  }
   const stmts = [
     { sql: 'DELETE FROM thread_likes WHERE thread_id = ?', args: [row.id] },
     { sql: 'DELETE FROM threads WHERE repost_of = ?', args: [row.id] },
     { sql: 'UPDATE threads SET quote_id = NULL WHERE quote_id = ?', args: [row.id] },
-    { sql: 'UPDATE threads SET parent_id = NULL WHERE parent_id = ?', args: [row.id] },
+    { sql: 'DELETE FROM thread_reports WHERE thread_id = ?', args: [row.id] },
     { sql: 'DELETE FROM threads WHERE id = ?', args: [row.id] },
   ];
   if (row.parent_id) stmts.push({ sql: 'UPDATE threads SET reply_count = MAX(reply_count - 1, 0) WHERE id = ?', args: [row.parent_id] });
@@ -248,7 +272,7 @@ export async function toggleFollow({ db, env, request, params, waitUntil }) {
 export async function searchUsers({ db, url }) {
   const q = (url.searchParams.get('q') || '').trim();
   if (!q) return { items: [] };
-  const rows = await db.all('SELECT username, display_name, bio, verified, official, avatar_url FROM accounts WHERE banned_at IS NULL AND (username LIKE ? OR display_name LIKE ?) ORDER BY official DESC, verified DESC, created_at DESC LIMIT 20', [`%${q}%`, `%${q}%`]);
+  const rows = await db.all("SELECT username, display_name, bio, verified, official, avatar_url FROM accounts WHERE banned_at IS NULL AND (username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\') ORDER BY official DESC, verified DESC, created_at DESC LIMIT 20", [`%${likeEsc(q)}%`, `%${likeEsc(q)}%`]);
   return { items: rows.map((r) => ({ username: r.username, displayName: r.display_name, bio: r.bio, verified: !!r.verified || !!r.official || isOfficial(r.username), avatarUrl: r.avatar_url || null })) };
 }
 

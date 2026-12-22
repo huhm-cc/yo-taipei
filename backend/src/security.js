@@ -103,8 +103,9 @@ export async function forgotPassword({ db, env, request }) {
   if (!mailEnabled(env)) return { ok: true, mail: false };
   const acc = await db.first('SELECT id, email, username, banned_at FROM accounts WHERE email = ?', [email]);
   // 不論帳號是否存在都回一樣的結果，避免被拿來查誰有註冊
-  if (acc && !acc.banned_at) {
-    await throttle(db, `forgot:${acc.id}`, 3, 3600_000).catch(() => null);
+  // 同一個帳號一小時最多寄 3 封；超過就不寄，但回應一樣（不透露帳號是否存在）
+  const allowed = acc && !acc.banned_at && (await throttle(db, `forgot:${acc.id}`, 3, 3600_000).then(() => true, () => false));
+  if (allowed) {
     const raw = await issueToken(db, acc.id, 'reset', 30 * 60_000);
     const link = `${new URL(request.url).origin}/reset-password?token=${raw}`;
     await sendMail(env, {

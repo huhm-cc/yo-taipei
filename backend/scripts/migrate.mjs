@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createDb, splitSql } from '../src/turso.js';
 
-const SCHEMA_VERSION = '8';
+const SCHEMA_VERSION = '9';
 const env = { TURSO_DATABASE_URL: process.env.TURSO_DATABASE_URL, TURSO_AUTH_TOKEN: process.env.TURSO_AUTH_TOKEN };
 if (!env.TURSO_DATABASE_URL) {
   console.error('請先設定環境變數 TURSO_DATABASE_URL（與 TURSO_AUTH_TOKEN）');
@@ -18,7 +18,11 @@ const read = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
 
 async function runSql(label, sql) {
   const stmts = splitSql(sql).filter((s) => !/^PRAGMA\s+foreign_keys/i.test(s));
-  for (let i = 0; i < stmts.length; i += 20) await db.many(stmts.slice(i, i + 20).map((s) => ({ sql: s })));
+  // 加欄位的一句一句跑：上次跑到一半失敗的話，已經有的欄位直接跳過
+  const alters = stmts.filter((s) => /^(?:--[^\n]*\n|\s)*ALTER TABLE/i.test(s));
+  for (const s of alters) await db.execute(s).catch((e) => { if (!/duplicate column/i.test(e.message)) throw e; });
+  const rest = stmts.filter((s) => !alters.includes(s));
+  for (let i = 0; i < rest.length; i += 20) await db.many(rest.slice(i, i + 20).map((s) => ({ sql: s })));
   console.log(`✔ ${label}：${stmts.length} 句 SQL`);
 }
 
@@ -34,6 +38,7 @@ if (Number(version) >= 2 && Number(version) <= 4) await runSql('migrations/005_p
 if (Number(version) >= 2 && Number(version) <= 6) await runSql('migrations/006_closed.sql', read('../../database/migrations/006_closed.sql'));
 if (Number(version) === 6) await runSql('shops.closed', 'ALTER TABLE shops ADD COLUMN closed INTEGER NOT NULL DEFAULT 0;');
 if (Number(version) >= 2 && Number(version) <= 7) await runSql('migrations/007_official.sql', read('../../database/migrations/007_official.sql'));
+if (Number(version) >= 2 && Number(version) <= 8) await runSql('migrations/008_edits.sql', read('../../database/migrations/008_edits.sql'));
 await runSql('schema.sql', read('../../database/schema.sql'));
 await db.execute("INSERT INTO schema_meta (key, value) VALUES ('schema_version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [SCHEMA_VERSION]);
 

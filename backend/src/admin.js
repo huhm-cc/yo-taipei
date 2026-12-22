@@ -1,7 +1,9 @@
 // 管理後台：官方帳號 @yo.taipei 與管理員使用。串文、檢舉、會員、公告推播、客服
 import { bad, notFound, forbidden, now, readJson, uid, assertClean } from './util.js';
-import { requireAdmin, currentAccount, isOfficial } from './auth.js';
+import { requireAdmin, requireAccount, currentAccount, isOfficial } from './auth.js';
 import { broadcast, notifyModeration } from './push.js';
+import { invalidatePlaces } from './places.js';
+import { promoteShop, likeEsc } from './shops.js';
 
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,24}$/;
 
@@ -18,6 +20,7 @@ export async function overview({ db, env, request }) {
             (SELECT COUNT(DISTINCT thread_id) FROM thread_reports WHERE status = 'open') AS openReports,
             (SELECT COUNT(*) FROM ads WHERE status = 'pending') AS pendingAds,
             (SELECT COUNT(*) FROM support_tickets WHERE status = 'open') AS openTickets,
+            (SELECT COUNT(*) FROM place_edits WHERE status = 'pending') AS pendingEdits,
             (SELECT COUNT(*) FROM push_subs) AS pushSubs,
             (SELECT COUNT(*) FROM client_errors WHERE created_at > ?) AS clientErrors`,
     [day, day, day],
@@ -54,7 +57,7 @@ export async function listThreads({ db, env, request, url }) {
   const args = [before];
   if (filter === 'reported') where.push("EXISTS (SELECT 1 FROM thread_reports r WHERE r.thread_id = t.id AND r.status = 'open')");
   if (filter === 'hidden') where.push('t.hidden = 1');
-  if (q) { where.push('(t.content LIKE ? OR a.username LIKE ?)'); args.push(`%${q}%`, `%${q}%`); }
+  if (q) { where.push("(t.content LIKE ? ESCAPE '\\' OR a.username LIKE ? ESCAPE '\\')"); args.push(`%${likeEsc(q)}%`, `%${likeEsc(q)}%`); }
   const rows = await db.all(`${ADMIN_THREAD_SELECT} WHERE ${where.join(' AND ')} ORDER BY t.created_at DESC LIMIT 30`, args);
   return { items: rows.map(mapAdminThread), nextBefore: rows.length === 30 ? rows[rows.length - 1].created_at : null };
 }
@@ -90,7 +93,7 @@ export async function listUsers({ db, env, request, url }) {
   const filter = url.searchParams.get('filter') || 'all';
   const where = [];
   const args = [];
-  if (q) { where.push('(username LIKE ? OR display_name LIKE ? OR email LIKE ?)'); args.push(`%${q}%`, `%${q}%`, `%${q}%`); }
+  if (q) { where.push("(username LIKE ? ESCAPE '\\' OR display_name LIKE ? ESCAPE '\\' OR email LIKE ? ESCAPE '\\')"); args.push(...Array(3).fill(`%${likeEsc(q)}%`)); }
   if (filter === 'banned') where.push('banned_at IS NOT NULL');
   if (filter === 'verified') where.push('verified = 1');
   if (filter === 'admin') where.push('is_admin = 1');
@@ -269,9 +272,68 @@ export async function setClosed({ db, env, request, params }) {
   await requireAdmin(request, db, env);
   const body = await request.json().catch(() => ({}));
   const v = body.closed ? 1 : 0;
-  await db.execute('UPDATE places SET closed = ? WHERE id = ?', [v, params.id]);
-  await db.execute('UPDATE shops SET closed = ? WHERE id = ?', [v, params.id]);
-  const { invalidatePlaces } = await import('./places.js');
+  await db.execute('UPDATE places SET closed = ?, closed_by = ? WHERE id = ?', [v, v ? 'admin' : null, params.id]);
+  await db.execute('UPDATE shops SET closed = ?, closed_by = ? WHERE id = ?', [v, v ? 'admin' : null, params.id]);
   invalidatePlaces();
   return { ok: true, closed: !!v };
+}
+
+// ---- 建議修改（地址、營業時間、電話…） ----
+const EDIT_FIELDS = { name: 60, address: 160, hours: 200, phone: 40, website: 300 };
+
+/** POST /api/places/:id/edits {field, value} —— 會員送出，管理員核准後才生效 */
+export async function suggestEdit({ db, env, request, params }) {
+  const acc = await requireAccount(request, db, env);
+  const body = await readJson(request, 4000);
+  const field = String(body.field || '');
+  if (!(field in EDIT_FIELDS)) throw bad('不支援修改這個欄位');
+  const value = String(body.value || '').trim();
+  if (!value) throw bad('請填寫正確的內容');
+  if (value.length > EDIT_FIELDS[field]) throw bad(`最多 ${EDIT_FIELDS[field]} 個字`);
+  if (field === 'website' && !/^https?:\/\/\S+$/i.test(value)) throw bad('網站網址要以 http:// 或 https:// 開頭');
+  assertClean(value);
+  await promoteShop(db, params.id);
+  const place = await db.first('SELECT * FROM places WHERE id = ?', [params.id]);
+  if (!place) throw notFound('找不到這個地點');
+  if (String(place[field] || '') === value) throw bad('和目前的資料一樣，不用修改');
+  const recent = await db.first('SELECT COUNT(*) AS n FROM place_edits WHERE account_id = ? AND created_at > ?', [acc.id, now() - 86_400_000]);
+  if ((recent?.n || 0) >= 30) throw bad('今天送出的修改已達上限');
+  const id = uid('ed');
+  await db.execute('INSERT INTO place_edits (id, place_id, account_id, field, old_value, value, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [id, params.id, acc.id, field, place[field] || null, value, 'pending', now()]);
+  if (acc.isAdmin) { await applyEdit(db, { place_id: params.id, field, value }); await db.execute("UPDATE place_edits SET status = 'approved', reviewed_at = ? WHERE id = ?", [now(), id]); }
+  return { ok: true, id, applied: !!acc.isAdmin };
+}
+
+async function applyEdit(db, { place_id: id, field, value }) {
+  if (!(field in EDIT_FIELDS)) throw bad('不支援修改這個欄位');
+  await db.batch([
+    { sql: `UPDATE places SET ${field} = ?, updated_at = ? WHERE id = ?`, args: [value, now(), id] },
+    // 記在 locked，每週匯入才不會把核准過的內容蓋掉
+    { sql: `UPDATE shops SET ${field} = ?, locked = CASE WHEN COALESCE(locked, '') LIKE ? THEN locked ELSE COALESCE(locked, ',') || ? END WHERE id = ?`, args: [value, `%,${field},%`, `${field},`, id] },
+  ]);
+  invalidatePlaces();
+}
+
+export async function listEdits({ db, env, request }) {
+  await requireAdmin(request, db, env);
+  const rows = await db.all(
+    `SELECT e.*, p.name AS place_name, a.username FROM place_edits e LEFT JOIN places p ON p.id = e.place_id LEFT JOIN accounts a ON a.id = e.account_id
+     WHERE e.status = 'pending' ORDER BY e.created_at ASC LIMIT 100`);
+  return { items: rows.map((r) => ({ id: r.id, placeId: r.place_id, placeName: r.place_name || r.place_id, field: r.field, oldValue: r.old_value, value: r.value, username: r.username || '', createdAt: r.created_at })) };
+}
+
+export async function reviewEdit({ db, env, request, params, waitUntil }) {
+  await requireAdmin(request, db, env);
+  const body = await readJson(request, 1000);
+  const e = await db.first("SELECT * FROM place_edits WHERE id = ? AND status = 'pending'", [params.id]);
+  if (!e) throw notFound('這筆建議已經處理過了');
+  const ok = body.action === 'approve';
+  if (ok) await applyEdit(db, e);
+  await db.execute('UPDATE place_edits SET status = ?, reviewed_at = ? WHERE id = ?', [ok ? 'approved' : 'rejected', now(), e.id]);
+  if (ok && e.account_id) {
+    const p = await db.first('SELECT name FROM places WHERE id = ?', [e.place_id]);
+    await notifyModeration(db, env, waitUntil, e.account_id, `你建議的修改已採用：${p?.name || ''}`, `Your suggested edit was accepted: ${p?.name || ''}`);
+  }
+  return { ok: true };
 }

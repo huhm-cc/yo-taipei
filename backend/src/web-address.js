@@ -45,22 +45,33 @@ export async function fromWikidata(qid) {
 }
 
 let lastDdg = 0;
-export async function fromSearch(name, hint) {
+let ddgBlocked = false;
+/** 搜尋結果的標題與摘要；搜尋網站擋住自動查詢時回傳 null（＝沒查到，不是「沒有結果」），之後整輪不再試 */
+async function searchSnippets(q) {
+  if (ddgBlocked) return null;
   const wait = lastDdg + 4000 - Date.now();
   if (wait > 0) await sleep(wait);
   lastDdg = Date.now();
-  const q = `${name} ${hint?.district || hint?.city || '台北'} 地址`;
   try {
-    const html = await get(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}&kl=tw-tzh`);
-    // 只看搜尋結果的標題與摘要
-    const snippets = [...html.matchAll(/class="result__(?:snippet|title)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => m[1]).join(' ');
-    const list = findAddresses(snippets).filter((a) => plausible(a, hint));
-    if (!list.length) return null;
-    // 出現最多次的那個
-    const count = new Map();
-    for (const a of findAddresses(snippets)) count.set(a, (count.get(a) || 0) + 1);
-    return list.sort((a, b) => (count.get(b) || 0) - (count.get(a) || 0))[0];
-  } catch { return null; }
+    const r = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(q)}&kl=tw-tzh`, { headers: UA, redirect: 'follow', signal: AbortSignal.timeout(12_000) });
+    const html = (await r.text()).slice(0, 400_000);
+    const list = [...html.matchAll(/class="result__(?:snippet|title)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => m[1].replace(/<[^>]+>/g, ''));
+    if (r.status !== 200 || (!list.length && !/no-results|No results/i.test(html))) {
+      ddgBlocked = true;
+      console.warn(`搜尋網站擋住自動查詢（HTTP ${r.status}），這一輪不再使用`);
+      return null;
+    }
+    return list;
+  } catch (e) { console.warn(`搜尋失敗：${e.message}`); return null; }
+}
+export const searchBlocked = () => ddgBlocked;
+
+export async function fromSearch(name, hint) {
+  const snippets = await searchSnippets(`${name} ${hint?.district || hint?.city || '台北'} 地址`);
+  if (!snippets) return null;
+  const found = findAddresses(snippets.join(' '));
+  const list = found.filter((a) => plausible(a, hint));
+  return list[0] || null;
 }
 
 /** 依序嘗試各來源，回傳 { address, via } 或 null */
@@ -74,16 +85,14 @@ export async function lookupAddress({ name, website, wikidata, hint }) {
   return null;
 }
 
-/** 上網查是不是已經歇業：搜尋結果裡同一段同時出現店名和「永久停業／已歇業…」才算 */
+/**
+ * 上網查是不是已經歇業：搜尋結果裡同一段同時出現店名和「永久停業／已歇業…」才算
+ * 回傳 { checked, evidence }；checked = false 代表沒查成，不能當成「還在營業」
+ */
 export async function looksClosed(name, area) {
-  const wait = lastDdg + 4000 - Date.now();
-  if (wait > 0) await sleep(wait);
-  lastDdg = Date.now();
-  try {
-    const html = await get(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(`"${name}" ${area || '台北'} 歇業`)}&kl=tw-tzh`);
-    const parts = [...html.matchAll(/class="result__(?:snippet|title)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => m[1].replace(/<[^>]+>/g, ''));
-    const key = name.replace(/\s+/g, '');
-    const hit = parts.find((p) => p.replace(/\s+/g, '').includes(key) && /永久停業|已歇業|結束營業|熄燈|停止營業|歇業了|已關閉|吹熄燈號/.test(p) && !/暫停營業|暫時|整修|搬遷|遷移|新址/.test(p));
-    return hit ? hit.slice(0, 200) : null;
-  } catch { return null; }
+  const parts = await searchSnippets(`"${name}" ${area || '台北'} 歇業`);
+  if (!parts) return { checked: false, evidence: null };
+  const key = name.replace(/\s+/g, '');
+  const hit = parts.find((p) => p.replace(/\s+/g, '').includes(key) && /永久停業|已歇業|結束營業|熄燈|停止營業|歇業了|已關閉|吹熄燈號/.test(p) && !/暫停營業|暫時|整修|搬遷|遷移|新址/.test(p));
+  return { checked: true, evidence: hit ? hit.slice(0, 200) : null };
 }

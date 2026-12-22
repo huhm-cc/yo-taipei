@@ -14,7 +14,7 @@ import * as push from './push.js';
 import * as admin from './admin.js';
 import * as security from './security.js';
 import { listFacilities } from './facilities.js';
-import { getMetro, getBusEta, getYouBike, getLines, getStationBoard, findFlight } from './transit.js';
+import { getMetro, getBusEta, getBusNear, getYouBike, getLines, getStationBoard, getFirstLast, findFlight } from './transit.js';
 
 const num = (v) => (v === null || v === '' ? NaN : Number(v));
 
@@ -29,6 +29,8 @@ const routes = [
   ['PUT', '/api/me', auth.updateMe],
   ['POST', '/api/me/password', auth.changePassword],
   ['POST', '/api/me/delete', auth.deleteAccount],
+  ['GET', '/api/me/sessions', auth.listSessions],
+  ['DELETE', '/api/me/sessions/:id', auth.endSession],
 
   ['GET', '/api/weather', guide.getWeather],
 
@@ -38,6 +40,7 @@ const routes = [
   ['GET', '/api/places/suggest', places.suggestPlaces],
   ['GET', '/api/places/:id', places.getPlace],
   ['POST', '/api/places/:id/reports', places.reportPlace],
+  ['POST', '/api/places/:id/edits', admin.suggestEdit],
   ['POST', '/api/places/:id/favorite', places.addFavorite],
   ['DELETE', '/api/places/:id/favorite', places.removeFavorite],
   ['GET', '/api/favorites', places.listFavorites],
@@ -89,6 +92,8 @@ const routes = [
   ['GET', '/api/admin/audit', admin.listAudit],
   ['GET', '/api/admin/quality', admin.dataQuality],
   ['POST', '/api/admin/places/:id/closed', admin.setClosed],
+  ['GET', '/api/admin/edits', admin.listEdits],
+  ['POST', '/api/admin/edits/:id', admin.reviewEdit],
   ['POST', '/api/admin/support/:id', admin.answerTicket],
   ['GET', '/api/users', threads.searchUsers],
   ['GET', '/api/users/:username', threads.getProfile],
@@ -123,12 +128,15 @@ const routes = [
 
   ['GET', '/api/route', routing.planRoute],
   ['GET', '/api/shops/nearby', shops.nearby],
+  ['GET', '/api/shops/clusters', shops.clusters],
   ['GET', '/api/shops/search', shops.search],
   ['POST', '/api/shops/from-link', shops.fromLink],
   ['GET', '/api/transit/metro', async ({ env }) => getMetro(env)],
   ['GET', '/api/transit/lines', async ({ env }) => getLines(env)],
   ['GET', '/api/transit/station', async ({ env, url }) => getStationBoard(env, url.searchParams.get('name'))],
   ['GET', '/api/transit/bus', async ({ env, url }) => getBusEta(env, url.searchParams.get('route'))],
+  ['GET', '/api/transit/bus/near', async ({ env, url }) => getBusNear(env, num(url.searchParams.get('lat')), num(url.searchParams.get('lng')))],
+  ['GET', '/api/transit/firstlast', async ({ env, url }) => getFirstLast(env, url.searchParams.get('name'))],
   ['GET', '/api/transit/flight', async ({ env, url }) => ({ flight: await findFlight(env, url.searchParams.get('no')) })],
   ['GET', '/api/transit/youbike', async ({ env, url }) => {
     const d = url.searchParams.get('district');
@@ -192,7 +200,7 @@ export async function handleApi(request, env, ctx = {}) {
       waitUntil((async () => {
         const acc = await currentAccount(request, db, env).catch(() => null);
         await db.execute('INSERT INTO admin_log (id, account_id, action, target, created_at) VALUES (?, ?, ?, ?, ?)',
-          [uid('al'), acc?.id || 'token', `${request.method} ${url.pathname.replace(/\/[^/]+$/, '/:id')}`, params.id || null, Date.now()]);
+          [uid('al'), acc?.id || 'token', `${request.method} /${route.parts.join('/')}`, params.id || null, Date.now()]);
       })().catch(() => {}));
     }
     if (result instanceof Response) return result;

@@ -367,7 +367,11 @@ test('threads: post with place text, reply tree, quote, repost, like, follow, pr
   assert.equal(hide.data.ok, true);
   const del = await call('DELETE', `/api/threads/${root}`, { token: T.amy });
   assert.equal(del.data.ok, true);
-  assert.equal((await call('GET', `/api/threads/${root}`)).status, 404);
+  // 底下還有別人的回覆：內容清空、留下空殼，回覆還看得到、也不會跑進動態
+  const shell = await call('GET', `/api/threads/${root}`);
+  assert.deepEqual([shell.status, shell.data.thread.hidden, shell.data.thread.content, shell.data.thread.imageUrl], [200, true, '', null]);
+  assert.ok(shell.data.replies.length >= 1);
+  assert.ok((await call('GET', '/api/threads')).data.items.every((x) => !x.parentId && x.id !== root));
   const users = await call('GET', '/api/users?q=amy');
   assert.equal(users.data.items[0].username, 'amy_tw');
 });

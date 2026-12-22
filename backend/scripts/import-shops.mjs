@@ -1,7 +1,7 @@
 // 把大台北所有商家（OSM）匯入 Turso 的 shops 資料表；可重複執行（會更新既有資料）
 // 用法：TURSO_DATABASE_URL=… TURSO_AUTH_TOKEN=… node scripts/import-shops.mjs
 import { createDb } from '../src/turso.js';
-import { overpass, elementToShop, upsertStatement } from '../src/osm-poi.js';
+import { overpass, elementToShop, elementsByRef, upsertStatement } from '../src/osm-poi.js';
 
 const db = createDb({ TURSO_DATABASE_URL: process.env.TURSO_DATABASE_URL, TURSO_AUTH_TOKEN: process.env.TURSO_AUTH_TOKEN });
 const CITIES = (process.env.CITIES || '臺北市,新北市,基隆市,桃園市').split(',');
@@ -17,7 +17,7 @@ let total = 0;
 let allOk = true;
 for (const city of CITIES) {
   for (const [g, sel] of Object.entries(GROUPS)) {
-    const q = `[out:json][timeout:300][maxsize:536870912];area["name"="${city}"]["admin_level"="4"]->.a;(${sel});out center tags;`;
+    const q = `[out:json][timeout:300][maxsize:536870912];area["name"="${city}"]["admin_level"="4"]->.a;(${sel});out center meta;`;
     let els = [];
     let ok = false;
     for (let attempt = 1; attempt <= 5 && !ok; attempt++) {
@@ -34,13 +34,27 @@ for (const city of CITIES) {
     console.log(`✔ ${city} ${g}：${rows.length} 筆`);
   }
 }
-// OSM 上已經刪掉的店（這次完整匯入都沒出現）→ 標記歇業。只在每一類都成功時做，避免誤刪
+// 這次匯入沒看到的店，一家一家用編號確認：真的被刪掉或標成停用才算歇業；還在的就恢復（例如在四個縣市外面的）
 if (allOk && !process.env.CITIES) {
-  const r = await db.execute(
-    "UPDATE shops SET closed = 1 WHERE source = 'osm' AND closed = 0 AND updated_at < ? AND lat BETWEEN 24.67 AND 25.30 AND lng BETWEEN 120.98 AND 121.86 AND id NOT IN (SELECT id FROM places WHERE source <> 'osm')",
-    [t - 3600_000]);
-  console.log(`OSM 上已消失、標記歇業：${r.rowsAffected ?? r.affected_row_count ?? '?'} 家`);
-  await db.execute("UPDATE places SET closed = 1 WHERE source = 'osm' AND closed = 0 AND id IN (SELECT id FROM shops WHERE closed = 1)");
+  const cands = await db.all("SELECT id, name, source_ref FROM shops WHERE source = 'osm' AND updated_at < ? AND (closed = 0 OR closed_by = 'osm') ORDER BY updated_at LIMIT 6000", [t]);
+  let gone = 0; let kept = 0; let skipped = 0;
+  for (let i = 0; i < cands.length; i += 400) {
+    const part = cands.slice(i, i + 400);
+    let map;
+    try { map = await elementsByRef(part.map((c) => c.source_ref)); } catch (e) { skipped += part.length; console.warn(`確認失敗，這批不動：${e.message.slice(0, 160)}`); continue; }
+    if (!map.size && part.length > 20) { skipped += part.length; console.warn('回來的資料是空的，這批不動'); continue; }
+    const stmts = [];
+    for (const c of part) {
+      const el = map.get(c.source_ref);
+      const row = el && elementToShop(el, t);
+      if (row && !row.closed) { kept++; stmts.push(upsertStatement(row)); } else { gone++; stmts.push({ sql: "UPDATE shops SET closed = 1, closed_by = 'osm', updated_at = ? WHERE id = ?", args: [t, c.id] }); }
+    }
+    for (let j = 0; j < stmts.length; j += 150) await db.many(stmts.slice(j, j + 150));
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  console.log(`這次沒看到的 ${cands.length} 家：確認還在 ${kept}、已移除 ${gone}、沒辦法確認 ${skipped}`);
+  await db.execute("UPDATE places SET closed = 1, closed_by = 'osm' WHERE source = 'osm' AND closed = 0 AND id IN (SELECT id FROM shops WHERE closed = 1 AND closed_by = 'osm')");
+  await db.execute("UPDATE places SET closed = 0, closed_by = NULL WHERE closed_by = 'osm' AND id IN (SELECT id FROM shops WHERE closed = 0)");
 }
 const n = (await db.first('SELECT COUNT(*) AS n FROM shops WHERE closed = 0'))?.n;
 console.log(`本次寫入 ${total} 筆，資料庫共 ${n} 筆商家`);

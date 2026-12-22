@@ -3,6 +3,8 @@ import { bad, notFound, now, readJson, tooMany, HttpError } from './util.js';
 import { requireAccount } from './auth.js';
 import { throttle, clientIp } from './auth.js';
 import { loadPlaces, mapPlace, distanceM, stationsFor } from './places.js';
+import { isOpenAt } from './hours.js';
+import { edgeCached } from './transit.js';
 import { overpass, overpassQuery, elementToShop, upsertStatement } from './osm-poi.js';
 
 const CELL = 0.01; // 約 1.1 公里
@@ -16,24 +18,24 @@ async function saveShops(db, rows) {
   for (let i = 0; i < rows.length; i += 100) await db.many(rows.slice(i, i + 100).map(upsertStatement));
 }
 
-/** 抓一格的商家（Overpass），寫入 shops */
-async function fetchCell(db, cell) {
-  const [a, b] = cell.split(':').map(Number);
-  const lat = a * CELL;
-  const lng = b * CELL;
-  const t = now();
-  const els = await overpass(overpassQuery(`(around:850,${lat.toFixed(5)},${lng.toFixed(5)})`, { timeout: 12 }), fetch, 14_000);
-  const rows = els.map((e) => elementToShop(e, t)).filter(Boolean);
-  await saveShops(db, rows);
-  await db.execute('INSERT INTO shop_cells (cell, fetched_at, count) VALUES (?, ?, ?) ON CONFLICT(cell) DO UPDATE SET fetched_at = excluded.fetched_at, count = excluded.count', [cell, t, rows.length]);
-  return rows.length;
-}
-
-async function shopsInBox(db, lat, lng, radius) {
+const box = (lat, lng, radius) => {
   const dLat = radius / 111_000;
   const dLng = radius / (111_000 * Math.cos((lat * Math.PI) / 180));
-  return db.all('SELECT * FROM shops WHERE closed = 0 AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ? ORDER BY (lat - ?) * (lat - ?) + (lng - ?) * (lng - ?) LIMIT 1500', [lat - dLat, lat + dLat, lng - dLng, lng + dLng, lat, lat, lng, lng]);
+  return [lat - dLat, lat + dLat, lng - dLng, lng + dLng];
+};
+
+/** 分類、關鍵字、有沒有營業時間都先在資料庫篩，才不會被筆數上限吃掉 */
+async function shopsInBox(db, lat, lng, radius, { grp, q, hasHours } = {}) {
+  const where = ['closed = 0', 'lat BETWEEN ? AND ?', 'lng BETWEEN ? AND ?'];
+  const args = box(lat, lng, radius);
+  if (grp) { where.push('grp = ?'); args.push(grp); }
+  if (q) { where.push("(name LIKE ? ESCAPE '\\' OR type_label LIKE ? ESCAPE '\\')"); args.push(`%${likeEsc(q)}%`, `%${likeEsc(q)}%`); }
+  if (hasHours) where.push('hours IS NOT NULL');
+  return db.all(`SELECT * FROM shops WHERE ${where.join(' AND ')} ORDER BY (lat - ?) * (lat - ?) + (lng - ?) * (lng - ?) LIMIT 1500`, [...args, lat, lat, lng, lng]);
 }
+
+/** LIKE 的 % 和 _ 當成一般字元 */
+export const likeEsc = (s) => String(s).replace(/[\\%_]/g, '\\$&');
 
 function norm(s) { return String(s || '').toLowerCase().replace(/[\s·・\-()（）]/g, ''); }
 
@@ -54,7 +56,9 @@ export async function nearby({ db, env, url, waitUntil }) {
   if (lat === null || lng === null || Math.abs(lat) > 90 || Math.abs(lng) > 180) throw bad('需要目前位置');
   const radius = Math.min(Math.max(num(url.searchParams.get('radius')) || 500, 100), 4000);
   const grp = url.searchParams.get('grp') || null;
-  const q = norm(url.searchParams.get('q'));
+  const qRaw = String(url.searchParams.get('q') || '').trim().slice(0, 40);
+  const q = norm(qRaw);
+  const openOnly = url.searchParams.get('open') === '1';
   const limit = Math.min(num(url.searchParams.get('limit')) || 60, 500);
 
   // 需要的格子：自己這格＋半徑碰到的鄰格
@@ -69,20 +73,22 @@ export async function nearby({ db, env, url, waitUntil }) {
   const unseen = list.filter((c) => !state.has(c));
   const queued = list.filter((c) => state.get(c) === 0);
   const stale = list.filter((c) => state.get(c) > 0 && t - state.get(c) > CELL_TTL);
-  // 沒抓過的格子先排進待抓清單（GitHub Actions 每 10 分鐘處理），同時在背景試著直接抓
-  if (unseen.length) {
-    await db.many(unseen.map((c) => ({ sql: 'INSERT OR IGNORE INTO shop_cells (cell, fetched_at, count) VALUES (?, 0, 0)', args: [c] })));
+  const shopRows = await shopsInBox(db, lat, lng, radius, { grp, q: qRaw, hasHours: openOnly });
+  // 每週匯入已經涵蓋的區域（3 公里內有店）不用再抓；真的沒資料的地方才排進待抓清單
+  const covered = shopRows.length > 0
+    || !!(await db.first('SELECT 1 AS x FROM shops WHERE lat BETWEEN ? AND ? AND lng BETWEEN ? AND ? LIMIT 1', box(lat, lng, 3000)));
+  if (!covered) {
+    if (unseen.length) await db.many(unseen.map((c) => ({ sql: 'INSERT OR IGNORE INTO shop_cells (cell, fetched_at, count) VALUES (?, 0, 0)', args: [c] })));
+    if (stale.length) await db.many(stale.slice(0, 4).map((c) => ({ sql: 'UPDATE shop_cells SET fetched_at = 0 WHERE cell = ?', args: [c] })));
   }
-  if (stale.length) await db.many(stale.slice(0, 4).map((c) => ({ sql: 'UPDATE shop_cells SET fetched_at = 0 WHERE cell = ?', args: [c] })));
-  const shopRows = await shopsInBox(db, lat, lng, radius);
-  const fetched = 0;
   const [places, stations] = await Promise.all([loadPlaces(db), stationsFor(env)]);
   const curated = places.filter((p) => Number.isFinite(p.lat) && (distanceM(lat, lng, p.lat, p.lng) ?? 1e9) <= radius);
   let rows = mergeRows(curated, shopRows)
     .map((r) => ({ r, d: distanceM(lat, lng, r.lat, r.lng) }))
     .filter((x) => x.d !== null && x.d <= radius)
     .filter((x) => !grp || x.r.grp === grp)
-    .filter((x) => !q || norm(x.r.name).includes(q) || norm(x.r.type_label).includes(q));
+    .filter((x) => !q || norm(x.r.name).includes(q) || norm(x.r.type_label).includes(q))
+    .filter((x) => !openOnly || isOpenAt(x.r.hours, t) === true);
   rows.sort((a, b) => a.d - b.d);
   const total = rows.length;
   rows = rows.slice(0, limit);
@@ -93,10 +99,39 @@ export async function nearby({ db, env, url, waitUntil }) {
     items: rows.map(({ r }) => mapPlace(r, { stations, lat, lng, t })),
     total,
     radius,
-    fetched,
-    pending: (unseen.includes(own) || queued.includes(own)) && shopRows.length < 20,
+    // 超過 1500 家時只算到最近的 1500 家
+    more: shopRows.length >= 1500,
+    pending: !covered && (unseen.includes(own) || queued.includes(own)),
     updatedAt: t,
   };
+}
+
+/**
+ * GET /api/shops/clusters?s&w&n&e&zoom&grp —— 地圖縮小時用：把畫面切成小格，每格回傳家數
+ * 只有一家的格子直接回傳那家店，點了就能打開
+ */
+export async function clusters({ db, url }) {
+  const [s, w, n, e] = ['s', 'w', 'n', 'e'].map((k) => num(url.searchParams.get(k)));
+  if ([s, w, n, e].some((x) => x === null) || n <= s || e <= w) throw bad('需要地圖範圍');
+  if (n - s > 1.2 || e - w > 1.6) throw bad('範圍太大，請放大地圖');
+  const zoom = Math.min(Math.max(Math.round(num(url.searchParams.get('zoom')) || 14), 9), 18);
+  const grp = ['food', 'sight', 'shop', 'stay', 'service'].includes(url.searchParams.get('grp')) ? url.searchParams.get('grp') : null;
+  // 一格約 56 個畫面點；格線固定在經緯度上，平移時分組不會跳動
+  const cw = (360 / 2 ** zoom / 256) * 56;
+  const ch = cw * Math.cos((25.05 * Math.PI) / 180);
+  const snap = (v, c, f) => f(v / c) * c;
+  const b = [snap(s, ch, Math.floor), snap(n, ch, Math.ceil), snap(w, cw, Math.floor), snap(e, cw, Math.ceil)];
+  const key = `clu1:${zoom}:${grp || ''}:${b.map((x) => x.toFixed(5)).join(',')}`;
+  return edgeCached(key, 900, async () => {
+    const rows = await db.all(
+      `SELECT CAST(lat / ? AS INTEGER) AS gy, CAST(lng / ? AS INTEGER) AS gx, COUNT(*) AS n, AVG(lat) AS lat, AVG(lng) AS lng, MIN(id) AS id, MIN(name) AS name
+       FROM shops WHERE closed = 0 AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?${grp ? ' AND grp = ?' : ''} GROUP BY gy, gx LIMIT 1200`,
+      [ch, cw, ...b, ...(grp ? [grp] : [])]);
+    return {
+      items: rows.map((r) => ({ lat: r.lat, lng: r.lng, count: r.n, id: r.n === 1 ? r.id : null, name: r.n === 1 ? r.name : null })),
+      total: rows.reduce((a, r) => a + r.n, 0),
+    };
+  });
 }
 
 // ---------- 搜尋：先查資料庫，不夠再問 Nominatim（並收進資料庫） ----------
@@ -129,11 +164,12 @@ function nominatimToShop(x, t) {
 export async function searchShopRows(db, q, limit = 40, near = null) {
   const s = String(q || '').trim().slice(0, 60);
   if (!s) return [];
+  const like = `%${likeEsc(s)}%`;
   if (near && Number.isFinite(near.lat) && Number.isFinite(near.lng)) {
-    return db.all('SELECT * FROM shops WHERE closed = 0 AND (name LIKE ? OR name_en LIKE ? OR type_label = ?) ORDER BY (lat - ?) * (lat - ?) + (lng - ?) * (lng - ?) LIMIT ?',
-      [`%${s}%`, `%${s}%`, s, near.lat, near.lat, near.lng, near.lng, limit]);
+    return db.all("SELECT * FROM shops WHERE closed = 0 AND (name LIKE ? ESCAPE '\\' OR name_en LIKE ? ESCAPE '\\' OR type_label = ?) ORDER BY (lat - ?) * (lat - ?) + (lng - ?) * (lng - ?) LIMIT ?",
+      [like, like, s, near.lat, near.lat, near.lng, near.lng, limit]);
   }
-  return db.all('SELECT * FROM shops WHERE closed = 0 AND (name LIKE ? OR name_en LIKE ? OR type_label = ?) LIMIT ?', [`%${s}%`, `%${s}%`, s, limit]);
+  return db.all("SELECT * FROM shops WHERE closed = 0 AND (name LIKE ? ESCAPE '\\' OR name_en LIKE ? ESCAPE '\\' OR type_label = ?) ORDER BY length(name), id LIMIT ?", [like, like, s, limit]);
 }
 
 /** GET /api/shops/search?q&lat&lng */

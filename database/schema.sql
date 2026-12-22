@@ -49,7 +49,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   account_id  TEXT NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
   created_at  INTEGER NOT NULL,
   expires_at  INTEGER NOT NULL,
-  client      TEXT
+  client      TEXT,
+  last_seen   INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_account ON sessions(account_id);
 
@@ -117,6 +118,7 @@ CREATE TABLE IF NOT EXISTS places (
   info_json     TEXT NOT NULL DEFAULT '{}',
   market_id     TEXT,                           -- 夜市攤位所屬夜市
   closed        INTEGER NOT NULL DEFAULT 0,     -- 1 = 已歇業（不再出現在清單與地圖）
+  closed_by     TEXT,                           -- 誰說歇業：osm / web / user / admin
   created_by    TEXT,
   created_at    INTEGER NOT NULL,
   updated_at    INTEGER NOT NULL
@@ -341,6 +343,8 @@ CREATE TABLE IF NOT EXISTS shops (
   tags          TEXT NOT NULL DEFAULT '',
   info_json     TEXT NOT NULL DEFAULT '{}',
   closed        INTEGER NOT NULL DEFAULT 0,
+  closed_by     TEXT,                           -- osm / web / user / admin；只有 osm 的會在資料又出現時自動恢復
+  locked        TEXT,                           -- 管理員核准過的欄位（,address,hours,），每週匯入不覆蓋
   created_by    TEXT,
   created_at    INTEGER NOT NULL,
   updated_at    INTEGER NOT NULL
@@ -369,3 +373,17 @@ CREATE TABLE IF NOT EXISTS admin_log (
   created_at  INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_admin_log_time ON admin_log(created_at);
+
+-- 會員建議的修改（管理員核准後生效）
+CREATE TABLE IF NOT EXISTS place_edits (
+  id           TEXT PRIMARY KEY,
+  place_id     TEXT NOT NULL,
+  account_id   TEXT,
+  field        TEXT NOT NULL,
+  old_value    TEXT,
+  value        TEXT NOT NULL,
+  status       TEXT NOT NULL DEFAULT 'pending',
+  created_at   INTEGER NOT NULL,
+  reviewed_at  INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_place_edits_status ON place_edits(status, created_at);
