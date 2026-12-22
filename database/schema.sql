@@ -387,3 +387,32 @@ CREATE TABLE IF NOT EXISTS place_edits (
   reviewed_at  INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_place_edits_status ON place_edits(status, created_at);
+
+-- 交通固定資料（車站、首末班車、公車路線與站牌），每週由 GitHub Actions 從 TDX 更新
+CREATE TABLE IF NOT EXISTS tdx_static (
+  key         TEXT PRIMARY KEY,
+  json        TEXT NOT NULL,
+  updated_at  INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS bus_routes (
+  city        TEXT NOT NULL,                    -- Taipei / NewTaipei
+  route       TEXT NOT NULL,
+  json        TEXT NOT NULL,                    -- { "0": { to, toEn, stops: [[uid, 站名, 英文], …] }, "1": … }
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (city, route)
+);
+CREATE TABLE IF NOT EXISTS bus_stops (
+  uid         TEXT NOT NULL,
+  route       TEXT NOT NULL,
+  dir         INTEGER NOT NULL,
+  city        TEXT NOT NULL,
+  name        TEXT NOT NULL,
+  name_en     TEXT,
+  lat         REAL NOT NULL,
+  lng         REAL NOT NULL,
+  to_zh       TEXT,
+  to_en       TEXT,
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (uid, route, dir)
+);
+CREATE INDEX IF NOT EXISTS idx_bus_stops_pos ON bus_stops(lat, lng);

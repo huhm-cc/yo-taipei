@@ -177,7 +177,13 @@ export async function elementsByRef(refs, timeoutMs = 180_000) {
   for (const r of refs) { const [t, id] = String(r || '').split('/'); if (ids[t] && /^\d+$/.test(id)) ids[t].push(id); }
   const sel = Object.entries(ids).filter(([, v]) => v.length).map(([t, v]) => `${t}(id:${v.join(',')});`).join('');
   if (!sel) return new Map();
-  const els = await overpass(`[out:json][timeout:150];(${sel});out center meta;`, fetch, timeoutMs);
+  let els;
+  for (let i = 1; ; i++) {
+    try { els = await overpass(`[out:json][timeout:150];(${sel});out center meta;`, fetch, timeoutMs); break; } catch (e) {
+      if (i >= 4) throw e;
+      await new Promise((r) => setTimeout(r, 45_000 * i)); // 伺服器滿了，等一下再試
+    }
+  }
   return new Map(els.map((e) => [`${e.type}/${e.id}`, e]));
 }
 

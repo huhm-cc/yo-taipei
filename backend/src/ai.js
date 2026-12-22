@@ -45,6 +45,8 @@ function spotToItem(s, time, dur, noteZh, noteEn) {
     indoor: !!s.indoor,
     noteZh: noteZh || '',
     noteEn: noteEn || '',
+    lat: Number.isFinite(s.lat) ? s.lat : null,
+    lng: Number.isFinite(s.lng) ? s.lng : null,
   };
 }
 

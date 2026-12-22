@@ -73,6 +73,8 @@ function sanitizePlan(plan, days) {
         nameEn: s(it.nameEn, 100),
         districtId: s(it.districtId, 20),
         category: s(it.category, 20),
+        lat: Number.isFinite(it.lat) ? it.lat : null,
+        lng: Number.isFinite(it.lng) ? it.lng : null,
         durationMin: Math.max(0, Math.min(600, parseInt(it.durationMin, 10) || 0)),
         indoor: !!it.indoor,
         noteZh: s(it.noteZh, 120),

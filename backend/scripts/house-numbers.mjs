@@ -65,7 +65,8 @@ export function addressOf(r, c, city) {
   const [ct, dist] = AREA[String(r[c.area] || '').trim().slice(0, 8)] || [city, ''];
   const withUnit = (v, u) => { const s = half(v); return s ? (s.endsWith(u) ? s : `${s}${u}`) : ''; };
   const road = prettyRoad(r[c.road]);
-  const no = withUnit(r[c.no], '號');
+  // 「30之10號二樓」只取到「號」
+  const no = withUnit(half(r[c.no]).replace(/號.*$/, ''), '號');
   if (!road || !no) return null;
   return { city: ct, dist, road, tail: `${withUnit(c.lane >= 0 ? r[c.lane] : '', '巷')}${withUnit(c.alley >= 0 ? r[c.alley] : '', '弄')}${no}` };
 }
@@ -77,7 +78,8 @@ async function main() {
   const grid = new Map();
   const G = 40; // 公尺
   for (const tbl of ['places', 'shops']) {
-    for (const r of await db.all(`SELECT id, lat, lng, address FROM ${tbl} WHERE ${need}`)) {
+    // 編輯手寫的地點（夜市、步道這種一整片的地方）不動
+    for (const r of await db.all(`SELECT id, lat, lng, address FROM ${tbl} WHERE ${need}${tbl === 'places' ? " AND source <> 'curated'" : ''}`)) {
       const [x, y] = toTm2(r.lat, r.lng);
       const road = /^(?:[臺台新基桃].{1,2}[市縣])?(?:[^路街道]{1,3}區)?(.+?)(?:（附近）)?$/.exec(r.address || '')?.[1];
       const t = { tbl, id: r.id, x, y, road: road ? roadKey(road) : null, best: null, bd: 1e9, near: null, nd: 1e9 };

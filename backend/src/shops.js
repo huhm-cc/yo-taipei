@@ -34,6 +34,10 @@ async function shopsInBox(db, lat, lng, radius, { grp, q, hasHours } = {}) {
   return db.all(`SELECT * FROM shops WHERE ${where.join(' AND ')} ORDER BY (lat - ?) * (lat - ?) + (lng - ?) * (lng - ?) LIMIT 1500`, [...args, lat, lat, lng, lng]);
 }
 
+/** 地圖圖釘用的精簡資料（少傳三分之二） */
+const litePlace = ({ id, name, nameEn, typeLabel, category, grp, address, lat, lng, distanceM: d, openNow, openUntil, closingSoon, opensInDays, opensAt }) =>
+  ({ id, name, nameEn, typeLabel, category, grp, address, lat, lng, distanceM: d, openNow, openUntil, closingSoon, opensInDays, opensAt });
+
 /** LIKE 的 % 和 _ 當成一般字元 */
 export const likeEsc = (s) => String(s).replace(/[\\%_]/g, '\\$&');
 
@@ -96,7 +100,7 @@ export async function nearby({ db, env, url, waitUntil }) {
   const noAddr = rows.filter(({ r }) => !r.address).slice(0, 3).map(({ r }) => r);
   if (noAddr.length && waitUntil) waitUntil((async () => { for (const r of noAddr) await fillAddress(db, r); })());
   return {
-    items: rows.map(({ r }) => mapPlace(r, { stations, lat, lng, t })),
+    items: rows.map(({ r }) => (url.searchParams.get('lite') === '1' ? litePlace(mapPlace(r, { lat, lng, t })) : mapPlace(r, { stations, lat, lng, t }))),
     total,
     radius,
     // 超過 1500 家時只算到最近的 1500 家

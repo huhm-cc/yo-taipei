@@ -20,7 +20,7 @@ function fake(input, init = {}) {
   if (url.startsWith(mock.url)) return realFetch(input, init);
   if (url.includes('/auth/realms')) return resp({ access_token: 't', expires_in: 9999 });
   if (url.includes('api.resend.com')) { mails.push(JSON.parse(init.body)); return resp({ id: '1' }); }
-  if (url.includes('/DisplayStopOfRoute/City/Taipei/307')) return resp([{ RouteName: N('307'), Direction: 0, Stops: [{ StopUID: 'A', StopSequence: 1, StopName: N('撫遠街') }, { StopUID: 'B', StopSequence: 2, StopName: N('捷運西門站') }, { StopUID: 'C', StopSequence: 3, StopName: N('板橋') }] }]);
+  if (url.includes('/DisplayStopOfRoute/City/Taipei/307x')) return resp([{ RouteName: N('307'), Direction: 0, Stops: [{ StopUID: 'A', StopSequence: 1, StopName: N('撫遠街') }, { StopUID: 'B', StopSequence: 2, StopName: N('捷運西門站') }, { StopUID: 'C', StopSequence: 3, StopName: N('板橋') }] }]);
   if (url.includes('/EstimatedTimeOfArrival/City/Taipei/307')) return resp([
     { StopUID: 'C', StopName: N('板橋'), RouteName: N('307'), Direction: 0, EstimateTime: 900, StopStatus: 0 },
     { StopUID: 'B', StopName: N('捷運西門站'), RouteName: N('307'), Direction: 0, EstimateTime: 500, StopStatus: 0 },
@@ -30,13 +30,9 @@ function fake(input, init = {}) {
   if (url.includes('/EstimatedTimeOfArrival/City/Taipei/')) return resp(url.includes('/30') ? [{ RouteName: N('307'), StopName: N('x') }, { RouteName: N('304') }] : []);
   if (url.includes('/EstimatedTimeOfArrival/City/NewTaipei/')) return resp(decodeURIComponent(url).includes('/橘1?') ? [{ StopUID: 'N1', StopName: N('板橋公車站'), RouteName: N('橘1'), Direction: 1, EstimateTime: 60, StopStatus: 0 }] : []);
   if (url.includes('/DisplayStopOfRoute/')) return resp([]);
-  if (url.includes('/advanced/v2/Bus/Station/NearBy')) return resp([{ StationName: N('西門市場'), StationPosition: { PositionLat: 25.0425, PositionLon: 121.5075 }, Stops: [{ StopUID: 'S1' }] }, { StationName: N('西門市場'), StationPosition: { PositionLat: 25.0423, PositionLon: 121.5080 }, Stops: [{ StopUID: 'S2' }] }]);
-  if (url.includes('/advanced/v2/Bus/EstimatedTimeOfArrival/NearBy')) return resp([{ StopUID: 'S1', RouteUID: 'TPE1', RouteName: N('307'), Direction: 0, EstimateTime: 60, StopStatus: 0 }, { StopUID: 'S2', RouteUID: 'TPE1', RouteName: N('307'), Direction: 1, EstimateTime: null, StopStatus: 3 }]);
-  if (url.includes('/v2/Bus/Route/City/Taipei')) return resp([{ RouteUID: 'TPE1', DepartureStopNameZh: '莒光', DestinationStopNameZh: '板橋' }]);
-  if (url.includes('/v2/Bus/Route/City/')) return resp([]);
+  if (url.includes('/advanced/v2/Bus/EstimatedTimeOfArrival/NearBy')) return resp([{ StopUID: 'B', RouteName: N('307'), Direction: 0, EstimateTime: 60, StopStatus: 0 }, { StopUID: 'E', RouteName: N('307'), Direction: 1, EstimateTime: null, StopStatus: 3 }]);
   if (url.includes('youbike_immediate')) return resp([{ sno: '1', sna: 'YouBike2.0_西門', sarea: '萬華區', ar: '成都路', latitude: 25.042, longitude: 121.508, sbi: 3, bemp: 4 }]);
-  if (url.includes('/Bike/Station/City/NewTaipei')) return resp([{ StationUID: 'NWT1', StationName: N('YouBike2.0_板橋車站'), StationAddress: N('板橋區縣民大道'), StationPosition: { PositionLat: 25.0140, PositionLon: 121.4630 }, BikesCapacity: 40 }]);
-  if (url.includes('/Bike/Availability/City/NewTaipei')) return resp([{ StationUID: 'NWT1', AvailableRentBikes: 7, AvailableReturnBikes: 33, ServiceStatus: 1 }]);
+  if (url.includes('data.ntpc.gov.tw')) return resp([{ sno: '500201001', sna: 'YouBike2.0_板橋車站', sarea: '板橋區', ar: '縣民大道', tot_quantity: '40', sbi_quantity: '7', bemp: '33', lat: '25.0140', lng: '121.4630', act: '1' }]);
   if (url.includes('/FirstLastTimetable/TRTC')) return resp([{ LineID: 'BL', StationName: N('西門'), TripHeadSign: '往頂埔', FirstTrainTime: '06:03', LastTrainTime: '00:30', ServiceDay: { Monday: 1, Tuesday: 1, Wednesday: 1, Thursday: 1, Friday: 1, Saturday: 1, Sunday: 1 } }]);
   return Promise.resolve(new Response('{}', { status: 500 }));
 }
@@ -181,16 +177,40 @@ test('favorites keep closed places; deleting an account fixes other people\'s co
   assert.deepEqual([t.likeCount, t.replyCount, t.repostCount], [0, 0, 0]);
 });
 
-test('bus: real stop order, soonest bus per stop, suggestions, New Taipei', async () => {
+const stop = (uid, seq, name, lat, lng) => ({ StopUID: uid, StopSequence: seq, StopName: N(name), StopPosition: { PositionLat: lat, PositionLon: lng } });
+test('bus: stop order from the database, soonest bus per stop, suggestions, New Taipei, near stops', async () => {
+  const { buildBus, saveBus } = await import('../scripts/sync-tdx.mjs');
+  await saveBus(db, 'Taipei', buildBus([
+    { RouteName: N('307'), Direction: 0, Stops: [stop('A', 1, '撫遠街', 25.06, 121.56), stop('B', 2, '捷運西門站', 25.0425, 121.5075), stop('C', 3, '板橋', 25.01, 121.46)] },
+    { RouteName: N('307'), Direction: 0, Stops: [stop('A', 1, '撫遠街', 25.06, 121.56), stop('A2', 2, '區間站', 25.055, 121.55)] },
+    { RouteName: N('307'), Direction: 1, Stops: [stop('D', 1, '板橋', 25.01, 121.46), stop('E', 2, '捷運西門站', 25.0423, 121.508), stop('F', 3, '莒光', 25.06, 121.56)] },
+    { RouteName: N('304'), Direction: 0, Stops: [stop('G', 1, 'x', 25.1, 121.5)] },
+  ]), 1);
+  await saveBus(db, 'NewTaipei', buildBus([{ RouteName: N('橘1'), Direction: 1, Stops: [stop('N1', 1, '板橋公車站', 25.014, 121.463)] }]), 1);
   const b = await getBusEta(env, '307', fake);
-  assert.deepEqual(b.items.map((x) => [x.stopZh, x.etaSec]), [['撫遠街', null], ['捷運西門站', 120], ['板橋', 900]]);
-  assert.equal(b.headsigns[0].zh, '板橋');
-  assert.deepEqual((await getBusEta(env, '30', fake)).similar, ['307', '304']);
+  assert.deepEqual(b.items.filter((x) => x.direction === 0).map((x) => [x.stopZh, x.etaSec, x.statusZh]), [['撫遠街', null, '尚未發車'], ['區間站', null, '無資料'], ['捷運西門站', 120, ''], ['板橋', 900, '']]);
+  assert.deepEqual(b.headsigns.map((x) => x.zh), ['板橋', '莒光']);
+  assert.deepEqual((await getBusEta(env, '30', fake)).similar, ['304', '307']);
   const n = await getBusEta(env, '橘1', fake);
-  assert.deepEqual([n.cityZh, n.items[0].stopZh], ['新北市', '板橋公車站']);
-  const near = await getBusNear(env, 25.0421, 121.5079, fake);
-  assert.equal(near.stops.length, 1);
+  assert.deepEqual([n.cityZh, n.items[0].stopZh, n.items[0].etaSec], ['新北市', '板橋公車站', 60]);
+  const near = await getBusNear(env, 25.0424, 121.5078, fake);
+  assert.deepEqual(near.stops.map((x) => x.name), ['捷運西門站']);
   assert.deepEqual(near.stops[0].routes.map((r) => [r.route, r.toZh, r.etaSec, r.statusZh]), [['307', '板橋', 60, ''], ['307', '莒光', null, '末班車已過']]);
+});
+
+test('transit keeps the last good data when TDX says "too many requests"', async () => {
+  const { live, tdxGet } = await import('../src/transit.js');
+  let n = 0;
+  const f = async () => { n++; if (n > 1) throw new Error('429'); return [1]; };
+  const a = await live('t1', 0, 600, f);
+  const b = await live('t1', 0, 600, f);
+  assert.deepEqual([a.failed, b.failed, b.val, b.at === a.at], [undefined, true, [1], true]);
+  await assert.rejects(live('t2', 0, 600, async () => { throw new Error('x'); }));
+  let calls = 0;
+  const limited = (u) => (String(u).includes('/auth/') ? resp({ access_token: 't', expires_in: 9999 }) : (calls++, Promise.resolve(new Response('{}', { status: 429 }))));
+  await assert.rejects(tdxGet(env, '/x', limited), (e) => e.status === 503 && e.code === 'tdx_busy');
+  await assert.rejects(tdxGet(env, '/x', limited), (e) => e.code === 'tdx_busy');
+  assert.equal(calls, 1, 'does not keep hammering');
 });
 
 test('youbike covers New Taipei; first and last trains', async () => {
@@ -198,6 +218,7 @@ test('youbike covers New Taipei; first and last trains', async () => {
   assert.deepEqual([y.items[0].nameZh, y.items[0].rent, y.items[0].addressZh], ['板橋車站', 7, '新北市板橋區縣民大道']);
   const at = y.updatedAt; await new Promise((r) => setTimeout(r, 15));
   assert.equal((await getYouBike(env, {}, fake)).updatedAt, at);
+  await db.execute('INSERT INTO tdx_static (key, json, updated_at) VALUES (?, ?, 1)', ['trtc-firstlast', JSON.stringify([{ s: '西門', line: 'BL', toZh: '往頂埔', toEn: '', first: '06:03', last: '00:30', days: '1111111' }])]);
   assert.deepEqual((await getFirstLast(env, '西門', fake)).items, [{ line: 'BL', toZh: '頂埔', toEn: '', first: '06:03', last: '00:30' }]);
 });
 
@@ -207,6 +228,7 @@ test('house numbers: projection, columns, road matching', async () => {
   assert.ok(Math.abs(x - 306963) < 40 && Math.abs(y - 2769623) < 40, `${x},${y}`);
   const c = columns('省市縣市代碼,鄉鎮市區代碼,村里,鄰,街路段,地區,巷,弄,號,橫座標,縱座標'.split(','));
   assert.deepEqual(addressOf(splitCsv('63000,63000030,仁慈里,001,忠孝東路４段,,２１６巷,,１２號,304000,2770000'), c, '臺北市'), { city: '臺北市', dist: '大安區', road: '忠孝東路四段', tail: '216巷12號' });
+  assert.equal(addressOf('63000,63000120,x,1,中山路,,,,30之10號二樓,1,1'.split(','), c, '臺北市').tail, '30之10號');
   const n = columns('countycode,areacode,village,neighbor,street、road、section,area,lane,alley,number,x_3826,y_3826'.split(','));
   assert.deepEqual([n.area, n.road, n.zone, n.lane, n.alley, n.no, n.x, n.y], [1, 4, 5, 6, 7, 8, 9, 10]);
   assert.equal(addressOf('65000,65000010,x,1,縣民大道二段,,,,7,1,1'.split(','), n, '新北市').dist, '板橋區');
