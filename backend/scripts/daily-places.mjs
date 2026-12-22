@@ -9,15 +9,17 @@ import { lookupAddress, looksClosed } from '../src/web-address.js';
 
 const env = process.env;
 const db = createDb({ TURSO_DATABASE_URL: env.TURSO_DATABASE_URL, TURSO_AUTH_TOKEN: env.TURSO_AUTH_TOKEN });
-const COUNT = Number(env.COUNT || 5);
-// 一天只做一次（背景常駐工作每小時都會叫一次）
+let COUNT = Number(env.COUNT || 5);
+// 每天補到 COUNT 個為止：看今天實際寫進去幾個，中途失敗的話下一次會接著補
 const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
 if (!env.FORCE) {
-  const last = (await db.first("SELECT value FROM schema_meta WHERE key = 'daily_places_date'"))?.value;
+  const start = Date.parse(`${today}T00:00:00+08:00`);
+  const done = Number((await db.first(`SELECT COUNT(*) AS n FROM places WHERE created_at >= ? AND info_json LIKE '%"daily"%'`, [start]))?.n || 0);
   const hour = new Date(Date.now() + 8 * 3600_000).getUTCHours();
-  if (last === today || hour < 4) { console.log(`今天（${today}）已經做過或還沒到 04:00，略過`); process.exit(0); }
+  if (done >= COUNT || hour < 4) { console.log(`今天（${today}）已經有 ${done} 個，或還沒到 04:00，略過`); process.exit(0); }
+  COUNT -= done;
+  console.log(`今天已經有 ${done} 個，還要補 ${COUNT} 個`);
 }
-await db.execute("INSERT INTO schema_meta (key, value) VALUES ('daily_places_date', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [today]);
 const UA = { 'user-agent': 'YoTaipei/1.0 (https://yotp.huhm.cc; daily places)' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -156,7 +158,7 @@ for (const s of picks) {
   const descEn = ai?.desc_en || `${row.name_en || row.name} — ${row.type_label || 'a spot'} in Taipei.`;
   const tagSet = new Set(String(row.tags || '').split(',').filter(Boolean));
   for (const x of ai?.tags || []) if (ALLOWED_TAGS.has(x)) tagSet.add(x);
-  const info = { ...JSON.parse(row.info_json || '{}'), daily: new Date(t).toISOString().slice(0, 10), ...(tags.wikidata ? { wikidata: tags.wikidata } : {}), ...(tags.wikipedia ? { wikipedia: tags.wikipedia } : {}) };
+  const info = { ...JSON.parse(row.info_json || '{}'), daily: today, ...(tags.wikidata ? { wikidata: tags.wikidata } : {}), ...(tags.wikipedia ? { wikipedia: tags.wikipedia } : {}) };
   await db.execute(
     `INSERT OR IGNORE INTO places (id, source, source_ref, name, name_en, type_label, category, grp, district_id, address, phone, hours, website, lat, lng, tags, budget, desc_zh, desc_en, info_json, created_at, updated_at)
      VALUES (?, 'osm', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
