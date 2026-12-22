@@ -1,0 +1,30 @@
+# 用臺北市、新北市的門牌坐標開放資料，把「某某路（附近）」補成有門牌號碼的地址（只寫 Turso）
+name: Official house numbers
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: '填 1 只試跑、不寫入'
+        required: false
+        default: ''
+  schedule:
+    - cron: '11 20 * * 1'   # 每週二台北時間 04:11，接在每週商家匯入之後
+
+permissions:
+  contents: read
+
+jobs:
+  house-numbers:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: cd backend && node scripts/house-numbers.mjs
+        env:
+          TURSO_DATABASE_URL: ${{ secrets.TURSO_DATABASE_URL }}
+          TURSO_AUTH_TOKEN: ${{ secrets.TURSO_AUTH_TOKEN }}
+          DRY: ${{ inputs.dry }}
