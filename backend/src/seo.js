@@ -1,7 +1,8 @@
 // 搜尋引擎：每個網址的標題、描述、可索引的文字內容、結構化資料，以及 sitemap / robots
 import { MAGAZINE, NIGHT_MARKETS, AREAS, THEMES } from './guides.js';
 import { FACILITY_TYPES } from './facilities.js';
-import { loadPlaces } from './places.js';
+import { loadPlaces, placesForUrl, distanceM } from './places.js';
+import { SPOTS, TOPICS, MIN_ITEMS, spotData, guideIndex, hoursZh, spotOf, topicOf } from './guide-pages.js';
 import { getShopRow } from './shops.js';
 
 export const SITE = 'https://yotp.huhm.cc';
@@ -61,26 +62,100 @@ function normalize(path) {
   return p || '/';
 }
 
-/** 回傳 { title, description, heading, html, jsonLd, status } */
-export async function seoFor(rawPath, search, db) {
+/** 沒登入的人（和搜尋引擎）直接看得到內容的網址；登入過的人照常開 App */
+const READABLE = new Set(['/', '/explore', '/posts', '/transit', '/essentials', '/rain', '/themes', '/magazine', '/night-markets', '/sos', '/help-card', '/tax-refund', '/departure', '/wheel', '/gacha', '/map', '/radio', '/nearby', '/places', ...Object.keys(FACILITY).map((f) => `/${f}`)]);
+export function isReadable(path) {
+  const p = normalize(path);
+  return READABLE.has(p) || /^\/(place|post|magazine|night-markets|guide)\/[^/]+/.test(p) || p === '/guide' || /^\/@[^/]+$/.test(p);
+}
+const isGuide = (path) => /^\/guide(\/|$)/.test(normalize(path));
+
+const crumbs = (items) => ({
+  '@context': 'https://schema.org', '@type': 'BreadcrumbList',
+  itemListElement: items.map(([name, href], i) => ({ '@type': 'ListItem', position: i + 1, name, item: SITE + href })),
+});
+const crumbHtml = (items) => `<nav class="crumbs">${items.map(([n, h], i) => (i < items.length - 1 ? `<a href="${esc(h)}">${esc(n)}</a> › ` : esc(n))).join('')}</nav>`;
+const CREDIT = '<p class="note">店家資料來自 <a href="https://www.openstreetmap.org/copyright" rel="nofollow">OpenStreetMap 貢獻者</a>、政府開放資料與使用者回報，營業時間可能變動，出發前請再確認。</p>';
+
+/** 店家卡片清單 */
+function cards(items) {
+  return `<ol class="cards">${items.map((p) => `<li><h3><a href="/place/${encodeURIComponent(p.id)}">${esc(p.name)}</a></h3>`
+    + `<p class="meta">${esc([p.type, p.mrt && `捷運${p.mrt.name.replace(/站$/, '')}站 ${p.mrt.m} 公尺`].filter(Boolean).join('・'))}</p>`
+    + (p.desc ? `<p>${esc(clip(p.desc, 90))}</p>` : '')
+    + (p.address ? `<p class="meta">${esc(p.address)}</p>` : '') + (p.hours ? `<p class="meta">${esc(p.hours)}</p>` : '') + '</li>').join('')}</ol>`;
+}
+const itemList = (items) => ({
+  '@context': 'https://schema.org', '@type': 'ItemList', numberOfItems: items.length,
+  itemListElement: items.map((p, i) => ({ '@type': 'ListItem', position: i + 1, name: p.name, url: `${SITE}/place/${encodeURIComponent(p.id)}` })),
+});
+
+function spotLinks(index, topicId) {
+  const row = (kind, title) => {
+    const l = SPOTS.filter((s) => s.kind === kind && index[s.id]?.length && (!topicId || index[s.id].includes(topicId)));
+    const t = TOPICS.find((x) => x.id === topicId);
+    return l.length ? `<h2>${title}</h2><ul class="chips">${l.map((s) => `<li><a href="/guide/${s.id}${t ? '/' + t.id : ''}">${esc(s.zh + (t ? t.zh : ''))}</a></li>`).join('')}</ul>` : '';
+  };
+  return row('area', '依商圈') + row('district', '依行政區');
+}
+
+async function guidePage(segs, db, env, page) {
+  const index = await guideIndex(db).catch(() => ({}));
+  if (segs.length === 1) {
+    const html = `<p>依商圈和行政區整理台北的美食、咖啡廳、甜點、景點與住宿，每一筆都有地址，多數附上營業時間和最近的捷運站。</p>`
+      + `<h2>台北總覽</h2><ul class="chips">${(index.taipei || []).map((t) => `<li><a href="/guide/taipei/${t}">台北${esc(TOPICS.find((x) => x.id === t).zh)}</a></li>`).join('')}</ul>${spotLinks(index)}`;
+    return page('台北旅遊指南：美食、景點、咖啡廳、住宿', '台北旅遊指南：依西門町、永康街、信義區等商圈與 12 個行政區，整理美食、咖啡廳、甜點、景點與住宿的地址、營業時間和捷運站。', html);
+  }
+  const spot = SPOTS.find((s) => s.id === segs[1]);
+  const topic = segs[2] ? TOPICS.find((t) => t.id === segs[2]) : null;
+  if (!spot || segs.length > 3 || (segs[2] && !topic)) return page('找不到這個頁面', DEFAULT_DESC, '', null, 404);
+  const data = await spotData(db, spot);
+  const topics = TOPICS.filter((t) => data[t.id].total >= MIN_ITEMS);
+  if (!topics.length || (topic && !topics.includes(topic))) return page('這個地方的資料還不夠', DEFAULT_DESC, `<p><a href="/guide">看其他地方</a></p>`, null, 404);
+
+  if (!topic) {
+    const trail = [['台北旅遊指南', '/guide'], [spot.zh, `/guide/${spot.id}`]];
+    const html = crumbHtml(trail) + `<ul class="chips">${topics.map((t) => `<li><a href="/guide/${spot.id}/${t.id}">${esc(spot.zh + t.zh)}（${data[t.id].total}）</a></li>`).join('')}</ul>`
+      + topics.slice(0, 6).map((t) => `<h2>${esc(spot.zh + t.zh)}</h2>${cards(data[t.id].items.slice(0, 5))}<p><a href="/guide/${spot.id}/${t.id}">看全部${esc(spot.zh + t.zh)}</a></p>`).join('') + CREDIT;
+    const names = topics.slice(0, 5).map((t) => t.zh).join('、');
+    return page(`${spot.zh}旅遊：${names}`, `${spot.zh}有什麼好吃好玩？整理${names}，附地址、營業時間與最近的捷運站。`, html, crumbs(trail));
+  }
+  const { items, total } = data[topic.id];
+  const name = spot.zh + topic.zh;
+  const trail = [['台北旅遊指南', '/guide'], [spot.zh, `/guide/${spot.id}`], [name, `/guide/${spot.id}/${topic.id}`]];
+  const near = {};
+  for (const p of items) if (p.mrt) near[p.mrt.name] = (near[p.mrt.name] || 0) + 1;
+  const top = Object.entries(near).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([n]) => `${n.replace(/站$/, '')}站`);
+  const intro = `${spot.zh}收錄 ${total} ${topic.unit}${topic.intro}${total > items.length ? `，以下列出資料最完整的 ${items.length} ${topic.unit}` : ''}。${top.length ? `離得最近的捷運站主要是${top.join('、')}。` : ''}例如${items.slice(0, 3).map((p) => p.name).join('、')}。`;
+  const others = topics.filter((t) => t !== topic);
+  const html = crumbHtml(trail) + `<p>${esc(intro)}</p>${cards(items)}`
+    + (others.length ? `<h2>${esc(spot.zh)}還有</h2><ul class="chips">${others.map((t) => `<li><a href="/guide/${spot.id}/${t.id}">${esc(spot.zh + t.zh)}</a></li>`).join('')}</ul>` : '')
+    + spotLinks(index, topic.id) + CREDIT;
+  return page(`${name} ${items.length} ${topic.unit}：地址、營業時間、捷運站`, intro, html, [itemList(items), crumbs(trail)]);
+}
+
+/** 回傳 { title, description, heading, html, jsonLd, status, noindex } */
+export async function seoFor(rawPath, search, db, env = {}) {
   const path = normalize(rawPath);
   const segs = path.split('/').filter(Boolean).map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
   const params = new URLSearchParams(search || '');
   const page = (title, description, html = '', jsonLd = null, status = 200) => ({ title: `${title}｜遊台北`, description: clip(description, 160), heading: title, html, jsonLd, status });
 
+  if (segs[0] === 'guide' && db) return guidePage(segs, db, env, page);
+
   if (STATIC[path]) {
     const [title, desc] = STATIC[path];
-    if (path === '/') return { ...page(title, desc, homeHtml(), siteJsonLd()), title };
+    if (path === '/') return { ...page(title, desc, homeHtml(db ? await guideIndex(db).catch(() => ({})) : {}), siteJsonLd()), title };
     if (path === '/night-markets') return page(title, desc, list(NIGHT_MARKETS.map((m) => [`/night-markets/${m.id}`, m.nameZh, `${m.hours}，${m.mrt}`])));
     if (path === '/magazine') return page(title, desc, list(MAGAZINE.map((a) => [`/magazine/${a.id}`, a.titleZh, clip(a.bodyZh, 60)])));
     if (path === '/themes') return page(title, desc, list(THEMES.map((th) => [`/places?theme=${th.id}`, th.titleZh, th.titleEn])));
+    if (path === '/explore') return page(title, desc, `<p>${esc(desc)}</p>${spotLinks(db ? await guideIndex(db).catch(() => ({})) : {})}`);
     if (path === '/essentials') return page(title, desc, list(FACILITY_TYPES.map((f) => [`/${f}`, FACILITY[f][0], FACILITY[f][1]])));
-    return page(title, desc);
+    return page(title, desc, `<p>${esc(desc)}</p>`);
   }
 
   if (segs.length === 1 && FACILITY[segs[0]]) {
     const [title, desc] = FACILITY[segs[0]];
-    return page(title, desc);
+    return page(title, desc, `<p>${esc(desc)}</p>`);
   }
 
   if (segs[0] === 'place' && segs[1] && db) {
@@ -92,10 +167,21 @@ export async function seoFor(rawPath, search, db) {
     const district = DISTRICTS[p.district_id] || (at ? at[2] : '台北市');
     const desc = p.desc_zh || `${p.name}位於${district}${p.address ? '，' + p.address : ''}。${p.type_label || ''}`;
     const facts = [
-      p.address && ['地址', p.address], p.hours && ['營業時間', p.hours], p.phone && ['電話', p.phone],
+      p.address && ['地址', p.address], p.hours && ['營業時間', hoursZh(p.hours) || p.hours], p.phone && ['電話', p.phone],
       p.name_en && ['英文名', p.name_en], ['行政區', district],
     ].filter(Boolean);
-    const html = `<p>${esc(desc)}</p><dl>${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
+    const spot = spotOf(p);
+    const topic = topicOf(p);
+    // 附近 600 公尺內的收錄地點，讓人和搜尋引擎都能繼續逛
+    const near = p.lat == null ? [] : (await loadPlaces(db).catch(() => [])).filter((x) => x.id !== p.id && !x.market_id)
+      .map((x) => ({ x, d: distanceM(p.lat, p.lng, x.lat, x.lng) })).filter((x) => x.d !== null && x.d <= 600).sort((a, b) => a.d - b.d).slice(0, 8);
+    const index = spot ? await guideIndex(db).catch(() => ({})) : {};
+    const guide = spot && index[spot.id]?.length ? (topic && index[spot.id].includes(topic.id) ? [`/guide/${spot.id}/${topic.id}`, `更多${spot.zh}${topic.zh}`] : [`/guide/${spot.id}`, `${spot.zh}旅遊指南`]) : null;
+    const site = /^https?:\/\//i.test(p.website || '') ? `<dt>網站</dt><dd><a href="${esc(p.website)}" rel="nofollow noopener">${esc(clip(p.website.replace(/^https?:\/\//i, ''), 50))}</a></dd>` : '';
+    const html = `<p>${esc(desc)}</p><dl>${facts.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}${site}</dl>`
+      + `<p><a class="btn" href="https://www.google.com/maps/search/?api=1&amp;query=${encodeURIComponent(`${p.name} ${p.address || district}`)}" rel="nofollow noopener">在 Google 地圖開啟</a></p>`
+      + (guide ? `<p><a href="${guide[0]}">${esc(guide[1])}</a></p>` : '')
+      + (near.length ? `<h2>附近還有</h2>${list(near.map(({ x, d }) => [`/place/${encodeURIComponent(x.id)}`, x.name, `${x.type_label || ''} ${d} 公尺`.trim()]))}` : '') + CREDIT;
     const ld = {
       '@context': 'https://schema.org',
       '@type': { food: 'Restaurant', stay: 'LodgingBusiness', shop: 'Store', service: 'LocalBusiness' }[p.grp] || 'TouristAttraction',
@@ -104,7 +190,8 @@ export async function seoFor(rawPath, search, db) {
       telephone: p.phone || undefined, url: `${SITE}/place/${encodeURIComponent(p.id)}`,
       geo: p.lat != null ? { '@type': 'GeoCoordinates', latitude: p.lat, longitude: p.lng } : undefined,
     };
-    return page(`${p.name}｜${district}`, desc, html, ld);
+    // 只有名字和路名的店家頁內容太少，不送進搜尋結果
+    return { ...page(`${p.name}｜${district}`, desc, html, ld), noindex: !!p.closed || !(p.desc_zh || p.hours || p.website) };
   }
 
   if (segs[0] === 'magazine' && segs[1]) {
@@ -127,7 +214,13 @@ export async function seoFor(rawPath, search, db) {
     const area = AREAS.find((x) => x.id === params.get('area'));
     const district = DISTRICTS[params.get('district')];
     const title = theme ? theme.titleZh : area ? `${area.nameZh}店家景點` : district ? `${district}店家景點` : '台北店家景點';
-    return page(title, `${title}：營業時間、地址、捷運站與即時營業狀態。`);
+    const rows = db ? await placesForUrl(db, env, new URL(`${SITE}/places${search || ''}`)).catch(() => []) : [];
+    const spotId = area ? area.id : district ? `${params.get('district')}-district` : null;
+    const items = rows.slice(0, 60).map((p) => ({ id: p.id, name: p.name, type: p.typeLabel, address: p.address, hours: hoursZh(p.hours), desc: p.descZh, mrt: p.mrt ? { name: p.mrt.nameZh, m: p.mrt.distanceM } : null }));
+    const html = `<p>${esc(`${title}，共 ${rows.length} 個收錄地點。`)}</p>${spotId ? `<p><a href="/guide/${spotId}">${esc(area ? area.nameZh : district)}旅遊指南</a></p>` : ''}${cards(items)}${CREDIT}`;
+    // 關鍵字搜尋與多重篩選的組合無限多，只讓主題、商圈、行政區頁進搜尋結果
+    const keys = [...params.keys()];
+    return { ...page(title, `${title}：${items.slice(0, 4).map((p) => p.name).join('、')}等 ${rows.length} 個地點的地址、營業時間與捷運站。`, html, items.length ? itemList(items) : null), noindex: !items.length || keys.length > 1 || (keys.length === 1 && !['theme', 'area', 'district'].includes(keys[0])) };
   }
 
   if (segs[0] && segs[0].startsWith('@') && db) {
@@ -152,13 +245,13 @@ function list(rows) {
   return `<ul>${rows.map(([href, name, note]) => `<li><a href="${esc(href)}">${esc(name)}</a>${note ? ' — ' + esc(note) : ''}</li>`).join('')}</ul>`;
 }
 
-function homeHtml() {
+function homeHtml(index) {
   const links = [
     ['/transit', '捷運公車即時到站'], ['/toilet', '附近公廁'], ['/rain', '下雨天去哪'], ['/night-markets', '夜市攤位'],
     ['/themes', '主題懶人包'], ['/magazine', '城市誌'], ['/sos', '緊急求助'], ['/tax-refund', '退稅與伴手禮'], ['/posts', '台北動態'],
   ];
   return `<p>${esc(DEFAULT_DESC)}</p><nav><ul>${links.map(([h, n]) => `<li><a href="${h}">${esc(n)}</a></li>`).join('')}</ul></nav>`
-    + `<h2>熱門商圈</h2>${list(AREAS.map((a) => [`/places?area=${a.id}`, a.nameZh, a.nameEn]))}`;
+    + (index.taipei?.length ? `<h2><a href="/guide">台北旅遊指南</a></h2><ul class="chips">${index.taipei.map((t) => `<li><a href="/guide/taipei/${t}">台北${esc(TOPICS.find((x) => x.id === t).zh)}</a></li>`).join('')}</ul>` : '') + spotLinks(index);
 }
 
 function siteJsonLd() {
@@ -186,21 +279,32 @@ export function injectSeo(html, seo, url) {
     `<meta property="og:image:height" content="630">`,
     `<meta property="og:locale" content="zh_TW">`,
     `<meta name="twitter:card" content="summary_large_image">`,
-    seo.status === 404 ? '<meta name="robots" content="noindex">' : '',
+    seo.status === 404 || seo.noindex ? '<meta name="robots" content="noindex">' : '',
     seo.jsonLd ? `<script type="application/ld+json">${JSON.stringify(seo.jsonLd).replace(/</g, '\\u003c')}</script>` : '',
   ].join('\n    ');
-  const body = `<main id="seo" class="seo"><h1>${esc(seo.heading)}</h1>${seo.html}<p><a href="/">遊台北首頁</a> · <a href="/about">關於</a> · <a href="/support">客服</a></p></main>`;
+  const readable = isReadable(url.pathname);
+  const bar = readable ? '<header class="bar"><a class="brand" href="/"><img src="/icon-192.png" width="32" height="32" alt="">遊台北</a><span><a href="/guide">旅遊指南</a><a href="/download">App</a><a class="btn" href="/signin">登入</a></span></header>' : '';
+  const body = `<main id="seo" class="seo">${bar}<h1>${esc(seo.heading)}</h1>${seo.html}`
+    + (readable ? '<p class="join">註冊後可以看捷運公車即時到站、把店家收進清單、用 AI 排行程。<a class="btn" href="/signup">免費註冊</a></p>' : '')
+    + '<p><a href="/">遊台北首頁</a> · <a href="/guide">台北旅遊指南</a> · <a href="/about">關於</a> · <a href="/support">客服</a></p></main>';
+  if (readable) {
+    // 登入過的人才載入 App；指南頁沒有對應的 App 畫面，一律顯示網頁
+    const gate = isGuide(url.pathname) ? '' : "<script>(function(){var t;try{t=localStorage.getItem('yotaipei.session_token')}catch(e){}if(!t)return;document.documentElement.classList.remove('read');var s=document.createElement('script');s.src='composeApp.js';document.head.appendChild(s)})()</script>";
+    html = html.replace(/<html([^>]*)>/i, '<html$1 class="read">').replace(/<script[^>]*src="composeApp\.js"[^>]*><\/script>/i, () => gate);
+  }
   return html
     .replace(/<title>[\s\S]*?<\/title>/i, '')
     .replace(/<meta name="description"[^>]*>/i, '')
-    .replace(/<\/head>/i, `    ${head}\n</head>`)
-    .replace(/<body([^>]*)>/i, `<body$1>\n${body}`);
+    .replace(/<\/head>/i, () => `    ${head}\n</head>`)
+    .replace(/<body([^>]*)>/i, (_, a) => `<body${a}>\n${body}`);
 }
 
-export async function sitemap(db) {
+export async function sitemap(db, env = {}) {
+  const index = db ? await guideIndex(db).catch(() => ({})) : {};
   const urls = [
     '/', '/explore', '/posts', '/transit', '/essentials', '/rain', '/themes', '/magazine', '/night-markets', '/sos', '/help-card',
     '/tax-refund', '/departure', '/wheel', '/gacha', '/download', '/map', '/nearby', '/radio', '/about', '/changelog', '/support', '/privacy', '/terms',
+    '/guide', ...Object.entries(index).filter(([, t]) => t.length).flatMap(([s, t]) => [`/guide/${s}`, ...t.map((x) => `/guide/${s}/${x}`)]),
     ...FACILITY_TYPES.map((f) => `/${f}`),
     ...MAGAZINE.map((a) => `/magazine/${a.id}`),
     ...NIGHT_MARKETS.map((m) => `/night-markets/${m.id}`),
@@ -208,7 +312,7 @@ export async function sitemap(db) {
     ...AREAS.map((a) => `/places?area=${a.id}`),
     ...Object.keys(DISTRICTS).map((d) => `/places?district=${d}`),
   ];
-  const places = db ? (await loadPlaces(db).catch(() => [])).filter((p) => p.category !== 'stall' && !p.market_id) : [];
+  const places = db ? (await loadPlaces(db).catch(() => [])).filter((p) => p.category !== 'stall' && !p.market_id && (p.desc_zh || p.hours || p.website)) : [];
   // lastmod 只寫真的知道的日期；每天都寫「今天」的話 Google 會整份忽略
   const row = (loc, lastmod, priority) => `<url><loc>${esc(SITE + loc)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}<priority>${priority}</priority></url>`;
   const body = [

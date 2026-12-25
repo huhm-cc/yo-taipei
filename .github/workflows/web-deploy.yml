@@ -127,6 +127,11 @@ jobs:
         if: env.TURSO_DATABASE_URL != ''
         run: node scripts/migrate.mjs ${{ inputs.seed && '--seed' || '--seed-if-empty' }}
 
+      - name: Build guide pages data
+        if: env.TURSO_DATABASE_URL != ''
+        continue-on-error: true
+        run: node scripts/build-guides.mjs
+
       - name: Create Pages project (first run)
         if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
         run: npx wrangler pages project create "$PAGES_PROJECT" --production-branch main || echo "專案已存在"

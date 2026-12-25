@@ -416,3 +416,10 @@ CREATE TABLE IF NOT EXISTS bus_stops (
   PRIMARY KEY (uid, route, dir)
 );
 CREATE INDEX IF NOT EXISTS idx_bus_stops_pos ON bus_stops(lat, lng);
+
+-- 指南頁（/guide/…）預先算好的清單，由 backend/scripts/build-guides.mjs 每天更新
+CREATE TABLE IF NOT EXISTS guides (
+  id          TEXT PRIMARY KEY,               -- 地方代號；index = 哪些頁面有足夠內容
+  data_json   TEXT NOT NULL,
+  updated_at  INTEGER NOT NULL
+);

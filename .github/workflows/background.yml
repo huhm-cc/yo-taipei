@@ -61,6 +61,13 @@ jobs:
           cd backend
           node scripts/daily-places.mjs | tee /tmp/daily.log
           if grep -q "今天新增" /tmp/daily.log; then node scripts/check-closed.mjs; fi
+      - name: Rebuild guide pages
+        timeout-minutes: 10
+        continue-on-error: true
+        env:
+          TDX_CLIENT_ID: ${{ secrets.TDX_CLIENT_ID }}
+          TDX_CLIENT_SECRET: ${{ secrets.TDX_CLIENT_SECRET }}
+        run: cd backend && node scripts/build-guides.mjs
       - name: Fill missing addresses
         timeout-minutes: 30
         continue-on-error: true

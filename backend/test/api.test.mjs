@@ -667,6 +667,7 @@ test('official account @yo.taipei, notifications, push, reports, admin tools, su
 });
 
 import { seoFor, injectSeo, sitemap, robots } from '../src/seo.js';
+import { buildGuides } from '../src/guide-pages.js';
 
 test('seo: per-url titles, place structured data, sitemap, robots', async () => {
   const db = createDb(env);
@@ -688,7 +689,22 @@ test('seo: per-url titles, place structured data, sitemap, robots', async () => 
   assert.match((await seoFor('/toilet', '', db)).title, /公廁/);
   assert.match((await seoFor('/places', '?theme=cafes', db)).title, /咖啡/);
   assert.match((await seoFor('/night-markets/shilin', '', db)).title, /士林夜市/);
+  // 指南頁與給未登入者看的網頁
+  for (let i = 0; i < 8; i++) await db.all("INSERT OR REPLACE INTO shops (id, source, name, category, grp, address, hours, lat, lng, created_at, updated_at) VALUES (?,'osm',?,'cafe','food','臺北市大安區永康街1號','Mo-Fr 10:00-18:00',25.0321,121.5296,1,1)", [`shop-g${i}`, `指南咖啡${i}`]);
+  await buildGuides(db, env);
+  const g = await seoFor('/guide/yongkang/cafe', '', db);
+  assert.equal(g.status, 200); assert.match(g.title, /永康街咖啡廳/); assert.match(g.html, /指南咖啡3/); assert.match(g.html, /週一至週五 10:00–18:00、週六至週日 休息/);
+  assert.equal((await seoFor('/guide/nowhere', '', db)).status, 404);
+  assert.match((await seoFor('/guide', '', db)).html, /\/guide\/yongkang/);
+  assert.match((await seoFor('/places', '?theme=museums', db)).html, /href="\/place\//);
+  assert.equal((await seoFor('/places', '?q=abc&f=open', db)).noindex, true);
+  const shell = '<html lang="x"><head><title>x</title><script type="application/javascript" src="composeApp.js"></script></head><body><div id="boot"></div></body></html>';
+  const at = (p) => injectSeo(shell, g, new URL('https://yotp.huhm.cc' + p));
+  assert.match(at('/place/x'), /class="read"/); assert.match(at('/place/x'), /session_token/);
+  assert.doesNotMatch(at('/guide/yongkang/cafe'), /composeApp\.js/);
+  assert.match(at('/signup'), /src="composeApp\.js"><\/script>/); assert.doesNotMatch(at('/signup'), /class="read"/);
   const map = await sitemap(db);
+  assert.match(map, /guide\/yongkang\/cafe/);
   assert.match(map, /<loc>https:\/\/yotp\.huhm\.cc\/toilet<\/loc>/);
   assert.ok((map.match(/<url>/g) || []).length > 500);
   assert.match(robots(), /Sitemap: https:\/\/yotp\.huhm\.cc\/sitemap\.xml/);

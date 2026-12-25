@@ -27,7 +27,7 @@ export async function onRequest(context) {
   }
   if (url.pathname === '/sitemap.xml') {
     const db = env.TURSO_DATABASE_URL ? createDb(env) : null;
-    return new Response(await sitemap(db), { headers: { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
+    return new Response(await sitemap(db, env), { headers: { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600' } });
   }
 
   // 靜態檔案（js / wasm / 圖片 / google 驗證檔）直接回傳
@@ -37,7 +37,7 @@ export async function onRequest(context) {
   if (!(res.headers.get('content-type') || '').includes('text/html')) return res;
   try {
     const db = env.TURSO_DATABASE_URL ? createDb(env) : null;
-    const seo = await seoFor(url.pathname, url.search, db);
+    const seo = await seoFor(url.pathname, url.search, db, env);
     const headers = new Headers(res.headers);
     headers.set('cache-control', 'public, max-age=0, must-revalidate');
     headers.delete('content-length');

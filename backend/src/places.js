@@ -185,6 +185,14 @@ async function stationsMaybe(env, need) {
   try { return await getStations(env); } catch { return null; }
 }
 
+/** 給網頁版清單（/places?theme=…）：和 App 用同一套篩選 */
+export async function placesForUrl(db, env, url) {
+  const f = filterFromUrl(url);
+  const stations = await stationsMaybe(env, true);
+  const rows = (await loadPlaces(db)).filter((r) => matchesFilter(r, f, { stations, t: now() }));
+  return rows.sort((a, b) => (b.desc_zh ? 1 : 0) - (a.desc_zh ? 1 : 0) || (a.id < b.id ? -1 : 1)).map((r) => mapPlace(r, { stations }));
+}
+
 export async function listPlaces({ db, env, url }) {
   const f = filterFromUrl(url);
   const lat = Number(url.searchParams.get('lat'));
