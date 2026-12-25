@@ -209,11 +209,11 @@ export async function sitemap(db) {
     ...Object.keys(DISTRICTS).map((d) => `/places?district=${d}`),
   ];
   const places = db ? (await loadPlaces(db).catch(() => [])).filter((p) => p.category !== 'stall' && !p.market_id) : [];
-  const day = new Date().toISOString().slice(0, 10);
-  const row = (loc, lastmod, priority) => `<url><loc>${esc(SITE + loc)}</loc><lastmod>${lastmod}</lastmod><priority>${priority}</priority></url>`;
+  // lastmod 只寫真的知道的日期；每天都寫「今天」的話 Google 會整份忽略
+  const row = (loc, lastmod, priority) => `<url><loc>${esc(SITE + loc)}</loc>${lastmod ? `<lastmod>${lastmod}</lastmod>` : ''}<priority>${priority}</priority></url>`;
   const body = [
-    ...urls.map((u) => row(u, day, u === '/' ? '1.0' : '0.7')),
-    ...places.map((p) => row(`/place/${encodeURIComponent(p.id)}`, isoDay(p.updated_at) || day, '0.6')),
+    ...urls.map((u) => row(u, null, u === '/' ? '1.0' : '0.7')),
+    ...places.map((p) => row(`/place/${encodeURIComponent(p.id)}`, isoDay(p.updated_at), '0.6')),
   ];
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body.join('\n')}\n</urlset>\n`;
 }
