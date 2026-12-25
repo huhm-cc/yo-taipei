@@ -82,6 +82,17 @@ data class ChangeEntry(val version: String, val date: String, val titleZh: Strin
 
 val CHANGELOG = listOf(
     ChangeEntry(
+        "1.3.1", "2026-12-25", "管理員可以新增地點", "Admins can add places",
+        listOf(
+            "管理後台可以手動新增地點，存好馬上寫進資料庫",
+            "新增時可以用地址、地圖連結或拖曳地圖選位置，附近有同名地點會提醒",
+        ),
+        listOf(
+            "Admins can add places by hand, saved right away",
+            "Pick the spot by address, map link or dragging the map, with a duplicate check",
+        ),
+    ),
+    ChangeEntry(
         "1.3.0", "2026-12-22", "地圖、交通與店家資料大升級", "Better map, transit and place data",
         listOf(
             "地圖縮小時圖釘會合併成數字，可以在地圖上搜尋，點圖釘就有店家卡片，還能只看現在有開的店",
