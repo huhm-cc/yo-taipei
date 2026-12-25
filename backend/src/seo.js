@@ -173,7 +173,7 @@ export async function seoFor(rawPath, search, db, env = {}) {
     const spot = spotOf(p);
     const topic = topicOf(p);
     // 附近 600 公尺內的收錄地點，讓人和搜尋引擎都能繼續逛
-    const near = p.lat == null ? [] : (await loadPlaces(db).catch(() => [])).filter((x) => x.id !== p.id && !x.market_id)
+    const near = p.lat == null ? [] : (await loadPlaces(db).catch(() => [])).filter((x) => x.id !== p.id && !x.market_id && x.grp !== 'service')
       .map((x) => ({ x, d: distanceM(p.lat, p.lng, x.lat, x.lng) })).filter((x) => x.d !== null && x.d <= 600).sort((a, b) => a.d - b.d).slice(0, 8);
     const index = spot ? await guideIndex(db).catch(() => ({})) : {};
     const guide = spot && index[spot.id]?.length ? (topic && index[spot.id].includes(topic.id) ? [`/guide/${spot.id}/${topic.id}`, `更多${spot.zh}${topic.zh}`] : [`/guide/${spot.id}`, `${spot.zh}旅遊指南`]) : null;
