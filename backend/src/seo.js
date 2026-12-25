@@ -283,7 +283,7 @@ export function injectSeo(html, seo, url) {
     seo.jsonLd ? `<script type="application/ld+json">${JSON.stringify(seo.jsonLd).replace(/</g, '\\u003c')}</script>` : '',
   ].join('\n    ');
   const readable = isReadable(url.pathname);
-  const bar = readable ? '<header class="bar"><a class="brand" href="/"><img src="/icon-192.png" width="32" height="32" alt="">遊台北</a><span><a href="/guide">旅遊指南</a><a href="/download">App</a><a class="btn" href="/signin">登入</a></span></header>' : '';
+  const bar = readable ? '<header class="bar"><a class="brand" href="/"><img src="/icon-192.png" width="32" height="32" alt="">遊台北</a><span><a href="/guide">旅遊指南</a><a href="/download">App</a><a class="btn" href="/signin">登入</a></span></header><div class="sky" role="presentation"></div>' : '';
   const body = `<main id="seo" class="seo">${bar}<h1>${esc(seo.heading)}</h1>${seo.html}`
     + (readable ? '<p class="join">註冊後可以看捷運公車即時到站、把店家收進清單、用 AI 排行程。<a class="btn" href="/signup">免費註冊</a></p>' : '')
     + '<p><a href="/">遊台北首頁</a> · <a href="/guide">台北旅遊指南</a> · <a href="/about">關於</a> · <a href="/support">客服</a></p></main>';

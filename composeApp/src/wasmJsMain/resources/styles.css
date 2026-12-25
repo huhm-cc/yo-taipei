@@ -1,3 +1,6 @@
+/* 俐方體 11 號：和 App 同一套字體。More 是罕用字，頁面用到才會下載 */
+@font-face { font-family: Cubic11; src: url(/cubic-11-a.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Cubic11More; src: url(/cubic-11-b.woff2) format("woff2"); font-display: swap; }
 html, body {
     width: 100%;
     height: 100%;
@@ -13,7 +16,8 @@ html, body {
     align-items: center;
     justify-content: center;
     background: #F7F3E8;
-    font-family: monospace;
+    font-family: Cubic11, Cubic11More, monospace;
+    font-synthesis: none;
     color: #22201E;
     z-index: 10;
 }
@@ -26,8 +30,8 @@ html, body {
     image-rendering: pixelated;
 }
 .boot-card img { image-rendering: pixelated; }
-.boot-title { font-size: 20px; font-weight: bold; margin: 8px 0 12px; }
-.boot-hint { font-size: 12px; margin: 12px 0 0; max-width: 280px; }
+.boot-title { font-size: 24px; font-weight: normal; margin: 8px 0 12px; }
+.boot-hint { font-size: 16px; margin: 12px 0 0; max-width: 280px; }
 .boot-bar { display: flex; gap: 4px; justify-content: center; }
 .boot-bar span {
     width: 14px;
@@ -58,6 +62,9 @@ html, body {
 html.read, html.read body { height: auto; min-height: 100%; overflow: visible; }
 .read #boot { display: none; }
 .read .seo {
+    --ink: #22201E; --paper: #FFFCF3; --accent: #B04A24;
+    /* 四邊各推出 2px 不補角，就是有缺角的方框 */
+    --frame: 0 -2px 0 var(--ink), 0 2px 0 var(--ink), -2px 0 0 var(--ink), 2px 0 0 var(--ink);
     position: static;
     width: auto;
     height: auto;
@@ -67,30 +74,42 @@ html.read, html.read body { height: auto; min-height: 100%; overflow: visible; }
     overflow: visible;
     clip: auto;
     white-space: normal;
-    color: #22201E;
-    font: 16px/1.7 system-ui, "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+    color: var(--ink);
+    font: 16px/1.6 Cubic11, Cubic11More, monospace;
+    font-synthesis: none;
 }
-.read .bar { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; margin-bottom: 24px; border-bottom: 2px solid #22201E; }
+.read h1, .read h2, .read h3, .read dt { font-weight: normal; }
+.read .bar { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; }
 .read .bar span { display: flex; gap: 16px; align-items: center; }
-.read .brand { display: flex; gap: 8px; align-items: center; font-weight: 600; font-size: 18px; }
+.read .brand { display: flex; gap: 8px; align-items: center; font-size: 24px; line-height: 32px; }
 .read .brand img { image-rendering: pixelated; }
-.read a { color: #A8431F; }
-.read .bar a { color: #22201E; text-decoration: none; }
-.read h1 { font-size: 28px; line-height: 1.35; margin: 0 0 12px; }
-.read h2 { font-size: 20px; margin: 32px 0 12px; }
-.read h3 { font-size: 17px; margin: 0; }
+.read .sky { height: 72px; margin: 2px 2px 24px; background: url(/skyline.svg) center bottom / auto 100%; image-rendering: pixelated; box-shadow: var(--frame), 6px 6px 0 var(--ink); }
+.read a { color: #A8431F; text-underline-offset: 4px; }
+.read .bar a { color: var(--ink); text-decoration: none; }
+.read h1 { font-size: 24px; line-height: 36px; margin: 0 0 12px; }
+.read h2 { font-size: 24px; line-height: 32px; margin: 36px 0 16px; }
+.read h3 { font-size: 16px; margin: 0; }
 .read p { margin: 0 0 12px; }
-.read .btn, .read .bar .btn { display: inline-block; padding: 6px 14px; background: #B04A24; color: #FFFCF3; text-decoration: none; border: 2px solid #22201E; box-shadow: 3px 3px 0 #22201E; }
-.read .chips { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 8px; }
-.read .chips a { display: block; padding: 6px 12px; background: #FFFCF3; border: 2px solid #22201E; color: #22201E; text-decoration: none; }
+.read .btn, .read .bar .btn { display: inline-block; padding: 6px 14px; background: var(--accent); color: var(--paper); text-decoration: none; box-shadow: var(--frame), 5px 5px 0 var(--ink); }
+.read .btn:active { transform: translate(3px, 3px); box-shadow: var(--frame); }
+.read a:focus-visible { outline: 4px solid #E8A817; outline-offset: 2px; }
+.read ul { list-style: none; padding: 0; margin: 0; }
+.read ul li { padding: 4px 0 4px 20px; position: relative; }
+.read ul li::before { content: ""; position: absolute; left: 0; top: 13px; width: 8px; height: 8px; background: var(--accent); }
+.read .chips { display: flex; flex-wrap: wrap; gap: 14px 12px; padding: 2px; }
+.read .chips li { padding: 0; }
+.read .chips li::before { content: none; }
+.read .chips a { display: block; padding: 6px 12px; background: var(--paper); box-shadow: var(--frame); color: var(--ink); text-decoration: none; }
+.read .chips a:hover { background: var(--ink); color: var(--paper); }
 .read .cards { list-style: none; padding: 0; margin: 0; }
-.read .cards li { padding: 14px 0; border-bottom: 2px dashed #CFC8B8; }
+/* 方塊虛線 */
+.read .cards li { padding: 14px 0 16px; background: repeating-linear-gradient(90deg, #A39C8E 0 4px, transparent 4px 8px) left bottom / 100% 2px no-repeat; }
 .read .cards p { margin: 4px 0 0; }
-.read .meta, .read .note, .read .crumbs { color: #6B645A; font-size: 14px; }
+.read .meta, .read .note, .read .crumbs { color: #6B645A; }
 .read .crumbs { margin-bottom: 12px; }
 .read .note { margin-top: 24px; }
-.read dl { display: grid; grid-template-columns: 88px 1fr; gap: 8px 12px; padding: 16px; background: #FFFCF3; border: 2px solid #22201E; }
+.read dl { display: grid; grid-template-columns: 80px 1fr; gap: 8px 12px; padding: 16px; margin: 2px 2px 24px; background: var(--paper); box-shadow: var(--frame), 6px 6px 0 var(--ink); }
 .read dt { color: #6B645A; }
 .read dd { margin: 0; overflow-wrap: anywhere; }
-.read .join { margin: 32px 0 24px; padding: 16px; background: #FFFCF3; border: 2px solid #22201E; box-shadow: 4px 4px 0 #22201E; }
-.read .join .btn { margin-left: 8px; }
+.read .join { margin: 36px 2px 28px; padding: 16px; background: var(--paper); box-shadow: var(--frame), 6px 6px 0 var(--ink); }
+.read .join .btn { display: table; margin-top: 12px; }
