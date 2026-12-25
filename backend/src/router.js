@@ -91,6 +91,8 @@ const routes = [
   ['GET', '/api/admin/errors', admin.listErrors],
   ['GET', '/api/admin/audit', admin.listAudit],
   ['GET', '/api/admin/quality', admin.dataQuality],
+  ['POST', '/api/admin/places', shops.adminCreate],
+  ['POST', '/api/admin/places/locate', shops.adminLocate],
   ['POST', '/api/admin/places/:id/closed', admin.setClosed],
   ['GET', '/api/admin/edits', admin.listEdits],
   ['POST', '/api/admin/edits/:id', admin.reviewEdit],
@@ -200,7 +202,7 @@ export async function handleApi(request, env, ctx = {}) {
       waitUntil((async () => {
         const acc = await currentAccount(request, db, env).catch(() => null);
         await db.execute('INSERT INTO admin_log (id, account_id, action, target, created_at) VALUES (?, ?, ?, ?, ?)',
-          [uid('al'), acc?.id || 'token', `${request.method} /${route.parts.join('/')}`, params.id || null, Date.now()]);
+          [uid('al'), acc?.id || 'token', `${request.method} /${route.parts.join('/')}`, params.id || result?.id || null, Date.now()]);
       })().catch(() => {}));
     }
     if (result instanceof Response) return result;

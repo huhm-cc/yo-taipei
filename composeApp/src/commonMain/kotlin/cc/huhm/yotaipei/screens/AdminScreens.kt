@@ -52,7 +52,7 @@ import cc.huhm.yotaipei.ui.Yo
 import cc.huhm.yotaipei.ui.YoCard
 import kotlinx.coroutines.delay
 
-private val SECTIONS = listOf("overview", "reports", "threads", "users", "broadcast", "support", "edits", "quality", "audit")
+private val SECTIONS = listOf("overview", "reports", "threads", "users", "broadcast", "support", "add", "edits", "quality", "audit")
 
 @Composable
 fun AdminScreen(app: AppState, section: String) {
@@ -68,7 +68,7 @@ fun AdminScreen(app: AppState, section: String) {
         ChipRow(Modifier.padding(vertical = 8.dp)) {
             listOf(
                 "overview" to t("總覽", "Overview"), "reports" to t("檢舉", "Reports"), "threads" to t("串文", "Threads"),
-                "users" to t("會員", "Members"), "broadcast" to t("公告推播", "Announce"), "support" to t("客服", "Support"), "edits" to t("建議修改", "Edits"), "quality" to t("資料品質", "Data quality"), "audit" to t("管理紀錄", "Audit log"),
+                "users" to t("會員", "Members"), "broadcast" to t("公告推播", "Announce"), "support" to t("客服", "Support"), "add" to t("新增地點", "Add place"), "edits" to t("建議修改", "Edits"), "quality" to t("資料品質", "Data quality"), "audit" to t("管理紀錄", "Audit log"),
             ).forEach { (id, label) -> Chip(label, current == id, { go(id) }) }
         }
         when (current) {
@@ -78,6 +78,7 @@ fun AdminScreen(app: AppState, section: String) {
             "broadcast" -> AdminBroadcast(app)
             "support" -> AdminSupport(app)
             "audit" -> AdminAudit(app)
+            "add" -> AdminAddPlace(app)
             "edits" -> AdminEdits(app)
             "quality" -> AdminQuality(app)
             else -> AdminOverviewPane(app, go)

@@ -326,7 +326,7 @@ CREATE INDEX IF NOT EXISTS idx_client_errors_time ON client_errors(created_at);
 -- 全台北商家（OSM 匯入、附近即時抓取、使用者貼上地圖連結）
 CREATE TABLE IF NOT EXISTS shops (
   id            TEXT PRIMARY KEY,
-  source        TEXT NOT NULL,                  -- osm / link / community
+  source        TEXT NOT NULL,                  -- osm / link / community / admin
   source_ref    TEXT,
   name          TEXT NOT NULL,
   name_en       TEXT,

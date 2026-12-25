@@ -234,3 +234,27 @@ test('house numbers: projection, columns, road matching', async () => {
   assert.equal(addressOf('65000,65000010,x,1,縣民大道二段,,,,7,1,1'.split(','), n, '新北市').dist, '板橋區');
   assert.equal(roadKey('臺灣大道3段'), roadKey('台灣大道三段'));
 });
+
+test('admin adds a place by hand: saved to the database at once, shown nearby and in search, duplicates asked first', async () => {
+  const body = { name: '手動新增麵店', type: 'restaurant', address: '臺北市大安區測試路1號', hours: '週一公休 11:00-20:00', website: 'example.com/noodle', desc: '老闆自己擀麵', lat: 25.0331, lng: 121.5437 };
+  assert.equal((await call('POST', '/api/admin/places', { body })).status, 403);
+  assert.equal((await call('POST', '/api/admin/places', { token: T.ann, body })).status, 403);
+  assert.equal((await call('POST', '/api/admin/places/locate', { token: T.ann, body: { text: 'x' } })).status, 403);
+  for (const bad of [{ name: ' ' }, { type: 'constructor' }, { lat: null }, { lat: 22.6, lng: 120.3 }, { website: 'javascript:alert(1)' }]) {
+    assert.equal((await call('POST', '/api/admin/places', { token: T.boss, body: { ...body, ...bad } })).status, 400, JSON.stringify(bad));
+  }
+  const r = await call('POST', '/api/admin/places', { token: T.boss, body });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.hoursUnreadable, false);
+  const row = await db.first('SELECT * FROM places WHERE id = ?', [r.data.id]);
+  assert.equal(row.district_id, 'daan'); assert.equal(row.desc_zh, '老闆自己擀麵'); assert.equal(row.website, 'https://example.com/noodle');
+  assert.equal((await call('GET', `/api/places/${r.data.id}`)).data.name ?? (await call('GET', `/api/places/${r.data.id}`)).data.place?.name, body.name);
+  const near = await call('GET', '/api/shops/nearby?lat=25.0331&lng=121.5437&radius=300');
+  assert.equal(near.data.items.filter((x) => x.name === body.name).length, 1);
+  const dup = await call('POST', '/api/admin/places', { token: T.boss, body });
+  assert.equal(dup.data.id, null); assert.equal(dup.data.duplicate.id, r.data.id);
+  assert.ok((await call('POST', '/api/admin/places', { token: T.boss, body: { ...body, force: true } })).data.id);
+  assert.equal((await db.first("SELECT target FROM admin_log WHERE target = ?", [r.data.id]))?.target, r.data.id);
+  const loc = await call('POST', '/api/admin/places/locate', { token: T.boss, body: { text: 'https://www.google.com/maps/place/%E9%BC%8E%E6%B3%B0%E8%B1%90/@25.03,121.53,17z/data=!3d25.0334!4d121.5300' } });
+  assert.deepEqual([loc.data.name, loc.data.lat, loc.data.lng], ['鼎泰豐', 25.0334, 121.53]);
+});

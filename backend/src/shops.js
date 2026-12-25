@@ -1,9 +1,9 @@
 // 附近商店（即時抓取 OSM 並存進 Turso）、商店搜尋、貼上地圖連結建立地點
-import { bad, notFound, now, readJson, tooMany, HttpError } from './util.js';
-import { requireAccount } from './auth.js';
+import { bad, notFound, now, readJson, tooMany, uid, assertClean, HttpError, DISTRICT_BY_ZH } from './util.js';
+import { requireAccount, requireAdmin } from './auth.js';
 import { throttle, clientIp } from './auth.js';
-import { loadPlaces, mapPlace, distanceM, stationsFor } from './places.js';
-import { isOpenAt } from './hours.js';
+import { loadPlaces, mapPlace, distanceM, stationsFor, inRegion, invalidatePlaces } from './places.js';
+import { isOpenAt, weekTable } from './hours.js';
 import { edgeCached } from './transit.js';
 import { overpass, overpassQuery, elementToShop, upsertStatement } from './osm-poi.js';
 
@@ -395,4 +395,101 @@ export async function fillAddress(db, row) {
     if (table === 'shops') await db.execute("UPDATE places SET address = ? WHERE id = ? AND (address IS NULL OR address = '')", [address, row.id]);
     return address;
   } catch { return null; }
+}
+
+// ---------- 管理員手動新增地點 ----------
+/** 表單可選的類型：[category, grp, 顯示名稱] */
+export const PLACE_TYPES = {
+  restaurant: ['restaurant', 'food', '餐廳'], snack: ['food', 'food', '小吃'], cafe: ['cafe', 'food', '咖啡館'], drink: ['drink', 'food', '手搖飲'],
+  dessert: ['dessert', 'food', '甜點'], bakery: ['bakery', 'food', '烘焙'], bar: ['bar', 'food', '酒吧'],
+  attraction: ['attraction', 'sight', '景點'], temple: ['temple', 'sight', '寺廟'], park: ['park', 'sight', '公園'], museum: ['museum', 'sight', '博物館'], gallery: ['gallery', 'sight', '藝廊'],
+  hotel: ['hotel', 'stay', '飯店'], hostel: ['hostel', 'stay', '民宿'],
+  shop: ['shop', 'shop', '商店'], convenience: ['convenience', 'shop', '便利商店'], mall: ['mall', 'shop', '百貨公司'], bookstore: ['bookstore', 'shop', '書店'], market: ['market', 'shop', '市場'],
+  service: ['shop', 'service', '服務據點'], pharmacy: ['pharmacy', 'service', '藥局'], clinic: ['clinic', 'service', '診所'],
+};
+
+/** POST /api/admin/places/locate {text} —— 地址、店名或地圖連結 → 座標 */
+export async function adminLocate({ db, env, request }) {
+  await requireAdmin(request, db, env);
+  const text = String((await readJson(request, 5000)).text || '').trim().slice(0, 1000);
+  if (!text) throw bad('請輸入地址或貼上地圖連結');
+  const m = /https?:\/\/[^\s]+/.exec(text);
+  let info = { name: null, address: null, lat: null, lng: null };
+  if (m) {
+    let href;
+    try { href = new URL(m[0]).toString(); } catch { throw bad('連結格式不正確'); }
+    if (!SHORT_HOSTS.test(new URL(href).hostname)) throw bad('目前支援 Google 地圖、Apple 地圖和 OpenStreetMap 的連結');
+    try { info = parseMapUrl(await expandUrl(href)); } catch { throw new HttpError(503, '暫時無法開啟這個連結，請稍後再試'); }
+  }
+  let approx = false;
+  if (!Number.isFinite(info.lat) || !Number.isFinite(info.lng)) {
+    const q = m ? [info.address || info.name] : [text];
+    if (!q[0]) throw bad('這個連結裡找不到位置');
+    // 門牌查不到就退到同一條路，再請管理員在地圖上對準
+    const road = q[0].replace(/\d+(之\d+)?號.*$/, '').replace(/\d+弄$/, '').replace(/\d+巷$/, '');
+    if (road !== q[0] && road.length >= 3) q.push(road);
+    for (let i = 0; i < q.length; i++) {
+      let list;
+      try {
+        list = await nominatim(`search?format=jsonv2&q=${encodeURIComponent(q[i])}&countrycodes=tw&viewbox=120.9,25.35,122.1,24.5&bounded=1&limit=1&accept-language=zh-TW`);
+      } catch { throw new HttpError(503, '地址查詢暫時沒有回應，可以直接在地圖上對準位置'); }
+      if (list?.[0]) { info.lat = Number(list[0].lat); info.lng = Number(list[0].lon); approx = i > 0; break; }
+    }
+  }
+  if (!Number.isFinite(info.lat) || !Number.isFinite(info.lng)) throw notFound('找不到這個位置，請直接在地圖上對準');
+  if (!inRegion(info.lat, info.lng)) throw bad('這個位置不在大台北範圍內');
+  return { lat: info.lat, lng: info.lng, name: info.name?.slice(0, 60) || null, address: info.address?.slice(0, 160) || null, approx };
+}
+
+/** POST /api/admin/places —— 管理員新增地點，馬上寫進資料庫；附近有同名的會先問，force 才照樣新增 */
+export async function adminCreate({ db, env, request }) {
+  const acc = await requireAdmin(request, db, env);
+  const body = await readJson(request, 10_000);
+  const text = (k, max, label) => {
+    const v = String(body[k] ?? '').trim();
+    if (v.length > max) throw bad(`${label}最多 ${max} 個字`);
+    return v || null;
+  };
+  const name = text('name', 60, '名稱');
+  if (!name) throw bad('請輸入名稱');
+  const nameEn = text('nameEn', 80, '英文名稱');
+  const address = text('address', 160, '地址');
+  const phone = text('phone', 40, '電話');
+  const hours = text('hours', 200, '營業時間');
+  const desc = text('desc', 300, '介紹');
+  let website = text('website', 300, '網站');
+  if (website && !/^https?:\/\//i.test(website)) website = `https://${website}`;
+  if (website && !/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(website)) throw bad('網站網址不正確');
+  if (!Object.hasOwn(PLACE_TYPES, String(body.type))) throw bad('請選擇類型');
+  const [category, grp, typeLabel] = PLACE_TYPES[body.type];
+  const lat = typeof body.lat === 'number' ? body.lat : NaN;
+  const lng = typeof body.lng === 'number' ? body.lng : NaN;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) throw bad('請在地圖上選擇位置');
+  if (!inRegion(lat, lng)) throw bad('這個位置不在大台北範圍內');
+  assertClean(name, nameEn, address, desc);
+
+  if (body.force !== true) {
+    const near = [
+      ...await db.all('SELECT id, name, address, lat, lng FROM places WHERE closed = 0 AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?', box(lat, lng, 100)),
+      ...await db.all('SELECT id, name, address, lat, lng FROM shops WHERE closed = 0 AND lat BETWEEN ? AND ? AND lng BETWEEN ? AND ?', box(lat, lng, 100)),
+    ];
+    const dup = near.find((r) => norm(r.name) === norm(name));
+    if (dup) return { id: null, duplicate: { id: dup.id, name: dup.name, address: dup.address || null } };
+  }
+
+  const t = now();
+  const id = uid('shop-a');
+  // 其他縣市也有中正區、中山區，只有台北市的才對應行政區代碼
+  const zone = /^(?:\d{3,6})?[臺台]北市(.{1,3}區)/.exec((address || '').replace(/\s+/g, ''));
+  const district = zone ? DISTRICT_BY_ZH[zone[1]] || null : null;
+  const cols = 'id, source, name, name_en, type_label, category, grp, district_id, address, phone, hours, website, lat, lng, created_by, created_at, updated_at';
+  const args = [id, 'admin', name, nameEn, typeLabel, category, grp, district, address, phone, hours, website, lat, lng, acc.id, t, t];
+  const marks = args.map(() => '?').join(', ');
+  await db.batch([
+    { sql: `INSERT INTO shops (${cols}) VALUES (${marks})`, args }, // 地圖與附近商店
+    { sql: `INSERT INTO places (${cols}, desc_zh) VALUES (${marks}, ?)`, args: [...args, desc || ''] }, // 收錄地點與介紹
+  ]);
+  if (!address) await fillAddress(db, { id, source: 'admin', address, lat, lng });
+  invalidatePlaces();
+  return { id, duplicate: null, hoursUnreadable: !!hours && !weekTable(hours) };
 }

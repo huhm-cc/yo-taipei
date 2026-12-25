@@ -251,6 +251,10 @@ class Api(private val session: Session) {
 
     // ---------------- 管理後台 ----------------
     suspend fun adminQuality() = send(HttpMethod.Get, "/api/admin/quality", DataQuality.serializer())
+    suspend fun adminLocate(text: String) = send(HttpMethod.Post, "/api/admin/places/locate", LocatedPoint.serializer(), body = obj("text" to text))
+    suspend fun adminCreatePlace(fields: Map<String, String>, lat: Double, lng: Double, force: Boolean) =
+        send(HttpMethod.Post, "/api/admin/places", NewPlaceResult.serializer(),
+            body = obj(*fields.map { it.key to it.value }.toTypedArray(), "lat" to lat, "lng" to lng, "force" to force))
     suspend fun adminSetClosed(id: String, closed: Boolean) = send(HttpMethod.Post, "/api/admin/places/${id.enc()}/closed", OkResponse.serializer(), body = obj("closed" to closed))
     suspend fun adminAudit() = send(HttpMethod.Get, "/api/admin/audit", AuditList.serializer())
     suspend fun adminEdits() = send(HttpMethod.Get, "/api/admin/edits", PlaceEditList.serializer())

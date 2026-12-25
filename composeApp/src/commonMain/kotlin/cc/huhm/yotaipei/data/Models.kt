@@ -775,6 +775,15 @@ data class EditResult(val ok: Boolean = true, val applied: Boolean = false)
 data class PlaceEdit(val id: String, val placeId: String, val placeName: String = "", val field: String = "", val oldValue: String? = null, val value: String = "", val username: String = "", val createdAt: Long = 0)
 
 @Serializable
+data class LocatedPoint(val lat: Double, val lng: Double, val name: String? = null, val address: String? = null, val approx: Boolean = false)
+
+@Serializable
+data class DuplicatePlace(val id: String, val name: String = "", val address: String? = null)
+
+@Serializable
+data class NewPlaceResult(val id: String? = null, val duplicate: DuplicatePlace? = null, val hoursUnreadable: Boolean = false)
+
+@Serializable
 data class PlaceEditList(val items: List<PlaceEdit> = emptyList())
 
 @Serializable
