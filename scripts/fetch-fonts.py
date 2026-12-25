@@ -12,6 +12,7 @@ import os
 import pathlib
 import re
 import sys
+import time
 import urllib.request
 
 from fontTools import subset
@@ -34,9 +35,22 @@ def download(name: str, url: str) -> pathlib.Path:
     if path.exists() and path.stat().st_size > 1_000_000:
         return path
     print(f"下載 {url}")
-    req = urllib.request.Request(url, headers={"User-Agent": "yotaipei-build"})
-    with urllib.request.urlopen(req, timeout=180) as r, open(path, "wb") as f:
-        f.write(r.read())
+    # 下載站偶爾會忙線（503），多試幾次，並輪流用 jsDelivr 上的同一個檔案
+    mirror = url.replace("https://github.com/notofonts/noto-cjk/raw/main/", "https://cdn.jsdelivr.net/gh/notofonts/noto-cjk@main/")
+    for i in range(8):
+        try:
+            req = urllib.request.Request(url if i % 2 == 0 else mirror, headers={"User-Agent": "yotaipei-build"})
+            with urllib.request.urlopen(req, timeout=180) as r:
+                data = r.read()
+            if len(data) <= 1_000_000:
+                raise OSError(f"檔案太小（{len(data)} bytes）")
+            path.write_bytes(data)
+            return path
+        except OSError as e:
+            if i == 7:
+                raise
+            print(f"  失敗：{e}，稍後再試")
+            time.sleep(5 * (i + 1))
     return path
 
 
