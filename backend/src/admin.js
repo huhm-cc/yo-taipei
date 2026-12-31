@@ -136,20 +136,48 @@ export async function updateUser({ db, env, request, params, waitUntil }) {
   return { ok: true };
 }
 
+/** 公告內容：超過長度就退回，不能偷偷切掉 */
+async function readAnnouncement(request) {
+  const body = await readJson(request, 30_000);
+  const text = (k, max, label) => {
+    const v = String(body[k] || '').trim();
+    if ([...v].length > max) throw bad(`${label}最多 ${max} 個字，目前 ${[...v].length} 個字`);
+    return v || null;
+  };
+  const zhTitle = text('zhTitle', 80, '中文標題');
+  const zhBody = text('zhBody', 2000, '中文內容');
+  if (!zhTitle || !zhBody) throw bad('請輸入標題與內容');
+  const url = body.url && /^\/(?!\/)/.test(String(body.url)) ? String(body.url).slice(0, 200) : null;
+  return { zhTitle, zhBody, enTitle: text('enTitle', 120, '英文標題'), enBody: text('enBody', 4000, '英文內容'), url };
+}
+
 export async function sendBroadcast({ db, env, request, waitUntil }) {
   await requireAdmin(request, db, env);
-  const body = await readJson(request, 5000);
-  const zhTitle = String(body.zhTitle || '').trim().slice(0, 60);
-  const zhBody = String(body.zhBody || '').trim().slice(0, 200);
-  if (!zhTitle || !zhBody) throw bad('請輸入標題與內容');
-  const url = body.url && String(body.url).startsWith('/') ? String(body.url).slice(0, 200) : null;
-  const n = await broadcast(db, env, waitUntil, {
-    zhTitle, zhBody,
-    enTitle: String(body.enTitle || '').trim().slice(0, 60) || null,
-    enBody: String(body.enBody || '').trim().slice(0, 200) || null,
-    url,
-  });
-  return { ok: true, devices: n };
+  return { ok: true, devices: await broadcast(db, env, waitUntil, await readAnnouncement(request)) };
+}
+
+/** 最近發過的公告（同一則公告每位會員各有一列，用發送時間歸在一起） */
+export async function listBroadcasts({ db, env, request }) {
+  await requireAdmin(request, db, env);
+  const rows = await db.all("SELECT created_at, MIN(title) AS title, MIN(body) AS body, MIN(url) AS url, COUNT(*) AS n, COUNT(read_at) AS seen FROM notifications WHERE kind = 'broadcast' GROUP BY created_at ORDER BY created_at DESC LIMIT 20");
+  const parse = (v) => { try { return JSON.parse(v) || {}; } catch { return { zh: v || '' }; } };
+  return {
+    items: rows.map((r) => {
+      const t = parse(r.title); const b = parse(r.body);
+      return { id: String(r.created_at), createdAt: r.created_at, zhTitle: t.zh || '', zhBody: b.zh || '', enTitle: t.en && t.en !== t.zh ? t.en : '', enBody: b.en && b.en !== b.zh ? b.en : '', url: r.url || '', members: r.n, seen: r.seen };
+    }),
+  };
+}
+
+/** 修改已發出的公告：直接換掉每位會員通知裡的內容，不會再推播一次 */
+export async function editBroadcast({ db, env, request, params }) {
+  await requireAdmin(request, db, env);
+  const a = await readAnnouncement(request);
+  const at = Number(params.id);
+  if (!Number.isSafeInteger(at) || !(await db.first("SELECT id FROM notifications WHERE kind = 'broadcast' AND created_at = ? LIMIT 1", [at]))) throw notFound('找不到這則公告');
+  await db.execute("UPDATE notifications SET title = ?, body = ?, url = ? WHERE kind = 'broadcast' AND created_at = ?",
+    [JSON.stringify({ zh: a.zhTitle, en: a.enTitle || a.zhTitle }), JSON.stringify({ zh: a.zhBody, en: a.enBody || a.zhBody }), a.url, at]);
+  return { ok: true, devices: 0 };
 }
 
 // ---- 客服 ----

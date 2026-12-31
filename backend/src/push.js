@@ -166,6 +166,9 @@ export async function broadcast(db, env, waitUntil, { zhTitle, zhBody, enTitle, 
     for (let i = 0; i < subs.length; i += 20) {
       await Promise.all(subs.slice(i, i + 20).map((s) => {
         const txt = textFor({ kind: 'broadcast', title, body }, s.lang);
+        // 推播一則最多 4KB，長公告只帶開頭，全文在 App 的通知裡看
+        const chars = [...txt.body];
+        if (chars.length > 180) txt.body = chars.slice(0, 179).join('') + '…';
         return sendPush(db, env, s, { ...txt, url: url || '/notifications', tag: `broadcast:${t}` });
       }));
     }

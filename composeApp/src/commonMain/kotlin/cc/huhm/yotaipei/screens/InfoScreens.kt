@@ -624,6 +624,22 @@ private fun NotificationRow(app: AppState, n: AppNotification, l: Lang) {
             .background(if (n.read) Color.Transparent else c.accentSoft.copy(alpha = 0.5f))
             .clickable {
                 when {
+                    // 公告與系統通知：打開全文，有附頁面的再從裡面前往
+                    n.kind == "broadcast" || n.kind == "mod" -> app.dialog = {
+                        cc.huhm.yotaipei.ui.DialogFrame(if (l == Lang.EN) n.titleEn else n.titleZh, { app.dialog = null }) {
+                            Text(relativeTime(n.createdAt, l), style = Yo.type.small, color = Yo.colors.textMuted)
+                            Spacer(Modifier.height(12.dp))
+                            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                                Text(if (l == Lang.EN) n.bodyEn else n.bodyZh, style = Yo.type.body, color = Yo.colors.text)
+                            }
+                            Spacer(Modifier.height(16.dp))
+                            if (n.url != null) {
+                                PrimaryButton(t("前往看看", "Take me there"), { app.dialog = null; app.openPathPushPublic(n.url) }, Modifier.fillMaxWidth())
+                                Spacer(Modifier.height(8.dp))
+                            }
+                            SecondaryButton(t("關閉", "Close"), { app.dialog = null }, Modifier.fillMaxWidth())
+                        }
+                    }
                     n.url != null -> app.openPathPushPublic(n.url)
                     n.threadId != null -> app.navigate(Route.ThreadDetail(n.threadId))
                     n.actor != null -> app.navigate(Route.Profile(n.actor.username))
@@ -650,12 +666,19 @@ private fun NotificationRow(app: AppState, n: AppNotification, l: Lang) {
                 Text(if (l == Lang.EN) n.bodyEn else n.bodyZh, style = Yo.type.body, color = c.textSecondary)
                 n.snippet?.takeIf { it.isNotBlank() }?.let { Text(it, style = Yo.type.small, color = c.textMuted, maxLines = 2) }
             } else {
+                Text(if (l == Lang.EN) n.titleEn else n.titleZh, style = Yo.type.bodyStrong, color = c.text)
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    NameWithBadge(if (l == Lang.EN) n.titleEn else n.titleZh, true, modifier = Modifier.weight(1f, fill = false))
+                    NameWithBadge(t("遊台北", "YoTaipei"), true, style = Yo.type.small, color = c.textMuted, modifier = Modifier.weight(1f, fill = false))
                     Spacer(Modifier.width(6.dp))
                     Text(relativeTime(n.createdAt, l), style = Yo.type.small, color = c.textMuted)
                 }
-                Text(if (l == Lang.EN) n.bodyEn else n.bodyZh, style = Yo.type.body, color = c.textSecondary)
+                Spacer(Modifier.height(4.dp))
+                var cut by remember(n.id) { mutableStateOf(false) }
+                Text(
+                    if (l == Lang.EN) n.bodyEn else n.bodyZh, style = Yo.type.body, color = c.textSecondary, maxLines = 4,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, onTextLayout = { cut = it.hasVisualOverflow },
+                )
+                if (cut) Text(t("看全文", "Read more"), style = Yo.type.small, color = c.accent, modifier = Modifier.padding(top = 4.dp))
             }
         }
     }

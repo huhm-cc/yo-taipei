@@ -300,33 +300,72 @@ private fun AdminBroadcast(app: AppState) {
     var enBody by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(t("以 @yo.taipei 發送公告：寫進每位會員的通知，並推播到所有開啟推播的裝置。", "Send an announcement as @yo.taipei: it goes to everyone's notifications and every device with push on."), style = Yo.type.small, color = c.textSecondary)
+    // editing：正在修改哪一則已發出的公告；null 就是寫新的
+    var editing by remember { mutableStateOf<String?>(null) }
+    var version by remember { mutableStateOf(0) }
+    val sent = rememberLoad(app, "admin-broadcasts", version) { app.api.adminBroadcasts() }
+    val scroll = rememberScrollState()
+    fun clear() { zhTitle = ""; zhBody = ""; enTitle = ""; enBody = ""; url = ""; editing = null }
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (editing != null) {
+            Text(t("正在修改已發出的公告。會員通知裡的內容會直接換掉，不會再推播一次。", "Editing a sent announcement. It's replaced in everyone's notifications without another push."), style = Yo.type.small, color = c.accent)
+        } else Text(t("以 @yo.taipei 發送公告：寫進每位會員的通知，並推播到所有開啟推播的裝置。", "Send an announcement as @yo.taipei: it goes to everyone's notifications and every device with push on."), style = Yo.type.small, color = c.textSecondary)
         Field(zhTitle, { zhTitle = it }, t("中文標題", "Chinese title"), t("例如：週末豪雨特報", "e.g. Heavy rain this weekend"))
         Field(zhBody, { zhBody = it }, t("中文內容", "Chinese message"), "", singleLine = false, minLines = 3)
+        Text("${zhBody.trim().length} / 2000", style = Yo.type.small, color = if (zhBody.trim().length > 2000) c.bad else c.textMuted)
         Field(enTitle, { enTitle = it }, t("英文標題（選填）", "English title (optional)"), "")
         Field(enBody, { enBody = it }, t("英文內容（選填）", "English message (optional)"), "", singleLine = false, minLines = 2)
         Field(url, { url = it }, t("點開後的頁面（選填）", "Open page (optional)"), "/rain")
-        PrimaryButton(t("發送", "Send"), {
+        PrimaryButton(if (editing != null) t("儲存修改", "Save changes") else t("發送", "Send"), {
+            val id = editing
             app.dialog = {
-                DialogFrame(t("發送公告？", "Send announcement?"), { app.dialog = null }) {
-                    Text(zhTitle, style = Yo.type.heading)
-                    Text(zhBody, style = Yo.type.body, color = c.textSecondary)
+                DialogFrame(if (id != null) t("更新這則公告？", "Update this announcement?") else t("發送公告？", "Send announcement?"), { app.dialog = null }) {
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                        Text(zhTitle, style = Yo.type.heading)
+                        Text(zhBody, style = Yo.type.body, color = c.textSecondary)
+                    }
                     Spacer(Modifier.height(16.dp))
-                    PrimaryButton(t("確定發送", "Send now"), {
+                    PrimaryButton(if (id != null) t("確定更新", "Update") else t("確定發送", "Send now"), {
                         app.dialog = null
                         busy = true
                         app.act {
                             try {
-                                val r = app.api.adminBroadcast(zhTitle.trim(), zhBody.trim(), enTitle.trim().ifEmpty { null }, enBody.trim().ifEmpty { null }, url.trim().ifEmpty { null })
-                                app.toast(app.tr("已發送，推播到 ${r.devices} 台裝置", "Sent to ${r.devices} devices"))
-                                zhTitle = ""; zhBody = ""; enTitle = ""; enBody = ""; url = ""
+                                val en1 = enTitle.trim().ifEmpty { null }
+                                val en2 = enBody.trim().ifEmpty { null }
+                                val link = url.trim().ifEmpty { null }
+                                if (id != null) {
+                                    app.api.adminEditBroadcast(id, zhTitle.trim(), zhBody.trim(), en1, en2, link)
+                                    app.toast(app.tr("公告已更新", "Announcement updated"))
+                                } else {
+                                    val r = app.api.adminBroadcast(zhTitle.trim(), zhBody.trim(), en1, en2, link)
+                                    app.toast(app.tr("已發送，推播到 ${r.devices} 台裝置", "Sent to ${r.devices} devices"))
+                                }
+                                clear()
+                                version++
                             } finally { busy = false }
                         }
                     }, Modifier.fillMaxWidth())
                 }
             }
-        }, Modifier.fillMaxWidth(), enabled = zhTitle.isNotBlank() && zhBody.isNotBlank(), loading = busy)
+        }, Modifier.fillMaxWidth(), enabled = zhTitle.isNotBlank() && zhBody.isNotBlank() && zhBody.trim().length <= 2000, loading = busy)
+        if (editing != null) SecondaryButton(t("取消修改", "Cancel"), { clear() }, Modifier.fillMaxWidth())
+
+        val items = sent.data?.items.orEmpty()
+        if (items.isNotEmpty()) {
+            Text(t("發過的公告", "Sent announcements"), style = Yo.type.heading, color = c.text, modifier = Modifier.padding(top = 12.dp))
+            items.forEach { b ->
+                YoCard(Modifier.fillMaxWidth()) {
+                    Text(b.zhTitle, style = Yo.type.bodyStrong, color = c.text)
+                    Text("${relativeTime(b.createdAt, lang())} · " + t("${b.seen} / ${b.members} 人看過", "Seen by ${b.seen} of ${b.members}"), style = Yo.type.small, color = c.textMuted)
+                    Text(b.zhBody, style = Yo.type.body, color = c.textSecondary, maxLines = 3, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Spacer(Modifier.height(8.dp))
+                    TextAction(t("修改", "Edit"), {
+                        zhTitle = b.zhTitle; zhBody = b.zhBody; enTitle = b.enTitle; enBody = b.enBody; url = b.url; editing = b.id
+                        app.act { scroll.scrollTo(0) }
+                    })
+                }
+            }
+        }
     }
 }
 

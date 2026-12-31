@@ -651,6 +651,16 @@ test('official account @yo.taipei, notifications, push, reports, admin tools, su
   assert.equal(sent.length, 1);
   const bcNotes = await call('GET', '/api/notifications', { token: u1 });
   assert.equal(bcNotes.data.items[0].kind, 'broadcast');
+  // 長公告要完整保留，太長要說明，發出後可以修改
+  const long = '新年快樂🎊'.repeat(100);
+  assert.equal((await call('POST', '/api/admin/broadcast', { token: O, body: { zhTitle: '長公告', zhBody: long } })).status, 200);
+  const notice = (await call('GET', '/api/admin/broadcasts', { token: O })).data.items.find((x) => x.zhTitle === '長公告');
+  assert.equal(notice.zhBody, long);
+  assert.equal((await call('POST', '/api/admin/broadcast', { token: O, body: { zhTitle: 'x', zhBody: '字'.repeat(2001) } })).status, 400);
+  assert.equal((await call('POST', `/api/admin/broadcasts/${notice.id}`, { token: O, body: { zhTitle: '長公告', zhBody: '改好了' } })).status, 200);
+  assert.equal((await call('GET', '/api/admin/broadcasts', { token: O })).data.items.find((x) => x.id === notice.id).zhBody, '改好了');
+  assert.equal((await call('POST', '/api/admin/broadcasts/123', { token: O, body: { zhTitle: 'a', zhBody: 'b' } })).status, 404);
+  assert.equal((await call('GET', '/api/admin/broadcasts', {})).status, 403);
   assert.equal(bcNotes.data.items[0].titleZh, '豪雨特報');
 
   // 客服

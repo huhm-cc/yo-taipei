@@ -729,6 +729,15 @@ data class AdminUserList(val items: List<AdminUser> = emptyList())
 data class BroadcastResult(val ok: Boolean = true, val devices: Int = 0)
 
 @Serializable
+data class SentBroadcast(
+    val id: String, val createdAt: Long = 0, val zhTitle: String = "", val zhBody: String = "", val enTitle: String = "", val enBody: String = "",
+    val url: String = "", val members: Int = 0, val seen: Int = 0,
+)
+
+@Serializable
+data class SentBroadcastList(val items: List<SentBroadcast> = emptyList())
+
+@Serializable
 data class SupportTicket(val id: String, val email: String = "", val topic: String = "", val message: String = "", val status: String = "open", val reply: String? = null, val createdAt: Long = 0)
 
 @Serializable

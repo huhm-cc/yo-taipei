@@ -269,6 +269,9 @@ class Api(private val session: Session) {
         send(HttpMethod.Post, "/api/admin/users/${id.enc()}", OkResponse.serializer(), body = obj("banned" to banned, "verified" to verified, "admin" to admin))
     suspend fun adminBroadcast(zhTitle: String, zhBody: String, enTitle: String?, enBody: String?, url: String?) =
         send(HttpMethod.Post, "/api/admin/broadcast", BroadcastResult.serializer(), body = obj("zhTitle" to zhTitle, "zhBody" to zhBody, "enTitle" to enTitle, "enBody" to enBody, "url" to url))
+    suspend fun adminBroadcasts() = send(HttpMethod.Get, "/api/admin/broadcasts", SentBroadcastList.serializer())
+    suspend fun adminEditBroadcast(id: String, zhTitle: String, zhBody: String, enTitle: String?, enBody: String?, url: String?) =
+        send(HttpMethod.Post, "/api/admin/broadcasts/$id", BroadcastResult.serializer(), body = obj("zhTitle" to zhTitle, "zhBody" to zhBody, "enTitle" to enTitle, "enBody" to enBody, "url" to url))
     suspend fun adminTickets(status: String) = send(HttpMethod.Get, "/api/admin/support", TicketList.serializer(), mapOf("status" to status))
     suspend fun adminAnswerTicket(id: String, reply: String?, status: String) =
         send(HttpMethod.Post, "/api/admin/support/${id.enc()}", OkResponse.serializer(), body = obj("reply" to reply, "status" to status))
