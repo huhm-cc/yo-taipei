@@ -1,6 +1,7 @@
 // 大眾運輸路線規劃（TDX MaaS）：轉乘、路線、站名、進出站口、步行距離
 import { getTdxToken, edgeCached } from './transit.js';
 import { bad, HttpError } from './util.js';
+import { planLocal } from './local-routing.js';
 
 const MAAS = 'https://tdx.transportdata.tw/api/maas/routing';
 
@@ -19,6 +20,19 @@ function taipeiTime(ms) {
   return new Date(ms + 8 * 3600_000).toISOString().slice(0, 19);
 }
 
+/** TDX 規劃服務出錯時休息一陣子（同機房共用），不要每次都去撞、把即時到站的額度用完 */
+let maasDownUntil = 0;
+const DOWN = new Request('https://yotaipei.cache/maas-down');
+async function maasDown() {
+  if (Date.now() < maasDownUntil) return true;
+  try { const hit = await globalThis.caches?.default?.match(DOWN); if (hit) { maasDownUntil = Date.now() + 60_000; return true; } } catch { /* ignore */ }
+  return false;
+}
+async function markDown(sec) {
+  maasDownUntil = Date.now() + sec * 1000;
+  try { await globalThis.caches?.default?.put(DOWN, new Response('1', { headers: { 'cache-control': `max-age=${sec}` } })); } catch { /* ignore */ }
+}
+
 async function maas(env, { from, to, depart }) {
   const token = await getTdxToken(env, fetch);
   if (!token) throw new HttpError(503, '交通資料服務尚未設定', 'no_tdx');
@@ -28,14 +42,9 @@ async function maas(env, { from, to, depart }) {
     gc: '1.0', top: '3', transit: '3,4,5,6,7,8,9', transfer_time: '0,60', depart,
     first_mile_mode: '0', first_mile_time: '15', last_mile_mode: '0', last_mile_time: '15',
   });
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const resp = await fetch(`${MAAS}?${q}`, { headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'accept-encoding': 'gzip' }, signal: AbortSignal.timeout(20_000) });
-    if (resp.status === 429 && attempt === 0) { await new Promise((r) => setTimeout(r, 1200)); continue; }
-    if (resp.status === 429) throw new HttpError(503, '規劃的人太多了，請過幾秒再試一次', 'busy');
-    if (!resp.ok) throw new HttpError(503, `路線規劃服務暫時無法使用（${resp.status}）`, 'maas');
-    return readBody(resp);
-  }
-  return null;
+  const resp = await fetch(`${MAAS}?${q}`, { headers: { authorization: `Bearer ${token}`, accept: 'application/json', 'accept-encoding': 'gzip' }, signal: AbortSignal.timeout(8_000) });
+  if (!resp.ok) { await markDown(resp.status === 429 ? 60 : 1800); throw new HttpError(503, `路線規劃服務暫時無法使用（${resp.status}）`, 'maas'); }
+  return readBody(resp);
 }
 
 const MODE = {
@@ -159,7 +168,7 @@ export async function planRoute({ env, url }) {
   }
   const depart = taipeiTime(Math.ceil(departMs / 120_000) * 120_000);
   const key = `route:${from.lat.toFixed(4)},${from.lng.toFixed(4)}>${to.lat.toFixed(4)},${to.lng.toFixed(4)}@${depart}`;
-  const raw = await edgeCached(key, 240, () => maas(env, { from, to, depart }));
+  const raw = await maasDown() ? null : await edgeCached(key, 240, () => maas(env, { from, to, depart })).catch(() => null);
   const seen = new Set();
   const routes = (raw?.data?.routes || raw?.routes || []).map((r) => mapRoute(r, { fromName, toName })).filter((r) => {
     if (!r.steps.length) return false;
@@ -169,13 +178,21 @@ export async function planRoute({ env, url }) {
     seen.add(key);
     return true;
   });
+  let estimated = false;
+  if (!routes.length) {
+    // 交通部的規劃服務沒有結果或故障：用資料庫裡的捷運與公車站序自己算
+    const minuteOfDay = Number(depart.slice(11, 13)) * 60 + Number(depart.slice(14, 16));
+    const own = await planLocal(env, { from, to, fromName, toName, minuteOfDay }).catch((e) => { console.error('planLocal', e?.message); return []; });
+    routes.push(...own);
+    estimated = own.length > 0;
+  }
   if (!routes.length) {
     // 很近的地方：直接給步行路線
     const R = 6371000;
     const toR = (d) => (d * Math.PI) / 180;
     const a = Math.sin(toR(to.lat - from.lat) / 2) ** 2 + Math.cos(toR(from.lat)) * Math.cos(toR(to.lat)) * Math.sin(toR(to.lng - from.lng) / 2) ** 2;
     const straight = 2 * R * Math.asin(Math.sqrt(a));
-    if (straight > 2500) throw new HttpError(404, '找不到大眾運輸路線，請換個出發時間或出發地再試', 'no_route');
+    if (straight > 2500) throw new HttpError(404, '找不到大眾運輸路線。如果是深夜，捷運和公車可能已經收班，請換個出發時間再試', 'no_route');
     const meters = Math.round(straight * 1.3);
     const minutes = Math.max(1, Math.round(meters / 75));
     const startMs = Date.parse(`${depart}+08:00`);
@@ -186,7 +203,7 @@ export async function planRoute({ env, url }) {
       steps: [{ kind: 'walk', mode: 'walk', from: { name: fromName, lat: from.lat, lng: from.lng, time: hhmm(startMs) }, to: { name: toName, lat: to.lat, lng: to.lng, time: hhmm(startMs + minutes * 60_000) }, minutes, meters, text: `距離很近，步行約 ${km}（約 ${minutes} 分）就到「${toName}」` }],
     });
   }
-  return { from: { ...from, name: fromName }, to: { ...to, name: toName }, depart: depart.slice(11, 16), routes };
+  return { from: { ...from, name: fromName }, to: { ...to, name: toName }, depart: depart.slice(11, 16), estimated, routes };
 }
 
 export const _test = { mapRoute, cleanName };

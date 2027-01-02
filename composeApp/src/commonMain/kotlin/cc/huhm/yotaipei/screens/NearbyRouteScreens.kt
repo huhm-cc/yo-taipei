@@ -285,7 +285,7 @@ fun RoutePlanScreen(app: AppState, target: Route.Plan) {
             })
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Field(departAt, { departAt = it }, placeholder = t("出發時間（例 18:30，空白＝現在）", "Depart at (e.g. 18:30)"), modifier = Modifier.weight(1f))
+                Field(departAt, { departAt = it }, placeholder = t("現在（或 18:30）", "Now (or 18:30)"), modifier = Modifier.weight(1f))
                 SecondaryButton(t("重新規劃", "Re-plan"), { runId++ })
             }
         }
@@ -305,6 +305,7 @@ fun RoutePlanScreen(app: AppState, target: Route.Plan) {
                 val routes = plan!!.routes
                 Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(t("${routes.size} 種走法，點一下看詳細路線", "${routes.size} options"), style = Yo.type.small, color = c.textSecondary)
+                    if (plan!!.estimated) Text(t("時間為估算，公車到站請以站牌或「交通」頁為準", "Times are estimates. Check live arrivals in Transit"), style = Yo.type.small, color = c.textMuted)
                     routes.forEachIndexed { i, r -> RouteSummaryCard(r, i == selected) { selected = i } }
                 }
                 routes.getOrNull(selected)?.let { r ->

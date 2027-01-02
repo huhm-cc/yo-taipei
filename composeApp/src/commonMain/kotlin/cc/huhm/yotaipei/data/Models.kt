@@ -836,7 +836,7 @@ data class TransitRoute(
 )
 
 @Serializable
-data class RoutePlan(val from: RoutePoint = RoutePoint(), val to: RoutePoint = RoutePoint(), val depart: String = "", val routes: List<TransitRoute> = emptyList())
+data class RoutePlan(val from: RoutePoint = RoutePoint(), val to: RoutePoint = RoutePoint(), val depart: String = "", val estimated: Boolean = false, val routes: List<TransitRoute> = emptyList())
 
 // ---------------- UPop Radio ----------------
 @Serializable
