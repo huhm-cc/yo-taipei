@@ -86,12 +86,16 @@ export function metroPath(runs, sources, targets) {
   return { min: end.min, source: nameAt(used[0], used[0].from), target: nameAt(used[used.length - 1], used[used.length - 1].to), rides: used };
 }
 
+/** 只在特定日子、時段開或要另外購票的車，不拿來規劃 */
+const SPECIAL = /觀光巴士|通勤|跳蛙|預約|假日|夜間|先導/;
+
 /** 附近站牌經過的公車：每條路線方向取最近的一站 */
 async function busAround(db, p) {
   const dLat = BUS_R / 111_000; const dLng = BUS_R / 100_600;
   const rows = await db.all('SELECT uid, route, dir, city, name, lat, lng, to_zh FROM bus_stops WHERE lat BETWEEN ? AND ? AND lng BETWEEN ? AND ? LIMIT 2000', [p.lat - dLat, p.lat + dLat, p.lng - dLng, p.lng + dLng]);
   const m = new Map();
   for (const r of rows) {
+    if (SPECIAL.test(r.route)) continue;
     const d = dist(p, r);
     const k = `${r.city}|${r.route}|${r.dir}`;
     if (d <= BUS_R && (!m.has(k) || d < m.get(k).d)) m.set(k, { ...r, d });
@@ -206,9 +210,9 @@ export async function planLocal(env, { from, to, fromName, toName, minuteOfDay }
   let bb = null;
   for (const [name, a] of out) {
     const b = into.get(name);
-    if (b && b.r.route !== a.r.route && a.min + b.min < (bb?.min ?? 1e9)) bb = { min: a.min + b.min, a, b };
+    if (b && b.r.route !== a.r.route && a.j - a.i > 1 && b.j - b.i > 1 && a.min + b.min < (bb?.min ?? 1e9)) bb = { min: a.min + b.min, a, b };
   }
-  if (bb) found.push([{ kind: 'walk', from: A, to: pos(bb.a.r), m: walkM(A, bb.a.r) }, ride(bb.a.r, bb.a.i, bb.a.j, pos(bb.a.r)), ride(bb.b.r, bb.b.i, bb.b.j, null, pos(bb.b.r)), { kind: 'walk', from: pos(bb.b.r), to: B, m: walkM(bb.b.r, B) }]);
+  if (bb && (!directs.length || bb.min + 8 < directs[0].min + BUS_WAIT)) found.push([{ kind: 'walk', from: A, to: pos(bb.a.r), m: walkM(A, bb.a.r) }, ride(bb.a.r, bb.a.i, bb.a.j, pos(bb.a.r)), ride(bb.b.r, bb.b.i, bb.b.j, null, pos(bb.b.r)), { kind: 'walk', from: pos(bb.b.r), to: B, m: walkM(bb.b.r, B) }]);
 
   // 捷運：先算走路到站的，再算用公車接駁的
   if (runs.length) {
