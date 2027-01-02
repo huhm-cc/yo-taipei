@@ -307,7 +307,7 @@ export function injectSeo(html, seo, url) {
   if (readable) {
     // 登入過的人才載入 App；指南頁沒有對應的 App 畫面，一律顯示網頁
     // 從英文頁註冊的人，App 也先用英文；自己選過語言的不動
-    const gate = en ? "<script>try{if(!localStorage.getItem('yotaipei.lang'))localStorage.setItem('yotaipei.lang','en')}catch(e){}</script>" : isGuide(url.pathname) ? '' : "<script>(function(){var t;try{t=localStorage.getItem('yotaipei.session_token')}catch(e){}if(!t)return;document.documentElement.classList.remove('read');var s=document.createElement('script');s.src='composeApp.js';document.head.appendChild(s)})()</script>";
+    const gate = en ? "<script>try{if(!localStorage.getItem('yotaipei.lang')&&!localStorage.getItem('yotaipei.session_token')&&!/zh/i.test((navigator.languages||[]).join()))localStorage.setItem('yotaipei.lang','en')}catch(e){}</script>" : isGuide(url.pathname) ? '' : "<script>(function(){var t;try{t=localStorage.getItem('yotaipei.session_token')}catch(e){}if(!t)return;document.documentElement.classList.remove('read');var s=document.createElement('script');s.src='composeApp.js';document.head.appendChild(s)})()</script>";
     // 瀏覽器語言沒有中文的訪客，第一次來首頁先看英文版；登入過或自己選了中文的不轉
     const toEn = seo.toEnglish ? "<script>try{if(!localStorage.getItem('yotaipei.session_token')&&localStorage.getItem('yotaipei.lang')!=='zh')location.replace('/en')}catch(e){}</script>" : '';
     html = html.replace(/<html([^>]*)>/i, '<html$1 class="read">').replace(/<script[^>]*src="composeApp\.js"[^>]*><\/script>/i, () => toEn + gate);
