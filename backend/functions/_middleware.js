@@ -38,7 +38,11 @@ export async function onRequest(context) {
   try {
     const db = env.TURSO_DATABASE_URL ? createDb(env) : null;
     const seo = await seoFor(url.pathname, url.search, db, env);
+    // 搜尋引擎不送 Accept-Language，會看到原本的中文首頁
+    const accept = request.headers.get('accept-language');
+    if (url.pathname === '/' && accept && !/zh/i.test(accept)) seo.toEnglish = true;
     const headers = new Headers(res.headers);
+    if (url.pathname === '/') headers.append('vary', 'Accept-Language');
     headers.set('cache-control', 'public, max-age=0, must-revalidate');
     headers.delete('content-length');
     return new Response(injectSeo(await res.text(), seo, url), { status: seo.status === 404 ? 404 : res.status, headers });

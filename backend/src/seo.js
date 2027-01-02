@@ -3,6 +3,7 @@ import { MAGAZINE, NIGHT_MARKETS, AREAS, THEMES } from './guides.js';
 import { FACILITY_TYPES } from './facilities.js';
 import { loadPlaces, placesForUrl, distanceM } from './places.js';
 import { SPOTS, TOPICS, MIN_ITEMS, spotData, guideIndex, hoursZh, spotOf, topicOf } from './guide-pages.js';
+import { seoForEn, enUrls, enAlt } from './seo-en.js';
 import { getShopRow } from './shops.js';
 
 export const SITE = 'https://yotp.huhm.cc';
@@ -66,8 +67,10 @@ function normalize(path) {
 const READABLE = new Set(['/', '/explore', '/posts', '/transit', '/essentials', '/rain', '/themes', '/magazine', '/night-markets', '/sos', '/help-card', '/tax-refund', '/departure', '/wheel', '/gacha', '/map', '/radio', '/nearby', '/places', ...Object.keys(FACILITY).map((f) => `/${f}`)]);
 export function isReadable(path) {
   const p = normalize(path);
-  return READABLE.has(p) || /^\/(place|post|magazine|night-markets|guide)\/[^/]+/.test(p) || p === '/guide' || /^\/@[^/]+$/.test(p);
+  return READABLE.has(p) || /^\/(place|post|magazine|night-markets|guide)\/[^/]+/.test(p) || p === '/guide' || isEnglish(p) || /^\/@[^/]+$/.test(p);
 }
+/** 英文頁 /en/…：沒有對應的 App 畫面，一律顯示網頁 */
+export const isEnglish = (path) => /^\/en(\/|$)/.test(normalize(path));
 const isGuide = (path) => /^\/guide(\/|$)/.test(normalize(path));
 
 const crumbs = (items) => ({
@@ -133,8 +136,15 @@ async function guidePage(segs, db, env, page) {
   return page(`${name} ${items.length} ${topic.unit}：地址、營業時間、捷運站`, intro, html, [itemList(items), crumbs(trail)]);
 }
 
-/** 回傳 { title, description, heading, html, jsonLd, status, noindex } */
+/** 回傳 { title, description, heading, html, jsonLd, status, noindex, lang, alt }；alt 是另一種語言的同一頁 */
 export async function seoFor(rawPath, search, db, env = {}) {
+  const path = normalize(rawPath);
+  if (isEnglish(path)) return seoForEn(path.split('/').slice(2).map((s) => { try { return decodeURIComponent(s); } catch { return s; } }), db, env);
+  const seo = await seoForZh(rawPath, search, db, env);
+  return seo.status === 404 ? seo : { ...seo, alt: await enAlt(path, db) };
+}
+
+async function seoForZh(rawPath, search, db, env = {}) {
   const path = normalize(rawPath);
   const segs = path.split('/').filter(Boolean).map((s) => { try { return decodeURIComponent(s); } catch { return s; } });
   const params = new URLSearchParams(search || '');
@@ -277,20 +287,31 @@ export function injectSeo(html, seo, url) {
     `<meta property="og:image" content="${SITE}/og.png">`,
     `<meta property="og:image:width" content="1200">`,
     `<meta property="og:image:height" content="630">`,
-    `<meta property="og:locale" content="zh_TW">`,
+    `<meta property="og:locale" content="${seo.lang === 'en' ? 'en_US' : 'zh_TW'}">`,
+    ...(seo.alt ? [['zh-Hant-TW', seo.lang === 'en' ? seo.alt : normalize(url.pathname)], ['en', seo.lang === 'en' ? normalize(url.pathname) : seo.alt]].map(([l, h]) => `<link rel="alternate" hreflang="${l}" href="${esc(SITE + h)}">`) : []),
     `<meta name="twitter:card" content="summary_large_image">`,
     seo.status === 404 || seo.noindex ? '<meta name="robots" content="noindex">' : '',
     seo.jsonLd ? `<script type="application/ld+json">${JSON.stringify(seo.jsonLd).replace(/</g, '\\u003c')}</script>` : '',
   ].join('\n    ');
   const readable = isReadable(url.pathname);
-  const bar = readable ? '<header class="bar"><a class="brand" href="/"><img src="/icon-192.png" width="32" height="32" alt="">遊台北</a><span><a href="/guide">旅遊指南</a><a href="/download">App</a><a class="btn" href="/signin">登入</a></span></header><div class="sky" role="presentation"></div>' : '';
-  const body = `<main id="seo" class="seo">${bar}<h1>${esc(seo.heading)}</h1>${seo.html}`
-    + (readable ? '<p class="join">註冊後可以看捷運公車即時到站、把店家收進清單、用 AI 排行程。<a class="btn" href="/signup">免費註冊</a></p>' : '')
-    + '<p><a href="/">遊台北首頁</a> · <a href="/guide">台北旅遊指南</a> · <a href="/about">關於</a> · <a href="/support">客服</a></p></main>';
+  const en = seo.lang === 'en';
+  const swap = `<a href="${esc(seo.alt || (en ? '/' : '/en'))}" hreflang="${en ? 'zh-Hant-TW' : 'en'}" onclick="try{localStorage.setItem('yotaipei.lang','${en ? 'zh' : 'en'}')}catch(e){}">${en ? '中文' : 'English'}</a>`;
+  const bar = !readable ? '' : en
+    ? `<header class="bar"><a class="brand" href="/en"><img src="/icon-192.png" width="32" height="32" alt="">YoTaipei</a><span><a href="/en/guide">Guide</a>${swap}<a class="btn" href="/signin">Sign in</a></span></header><div class="sky" role="presentation"></div>`
+    : `<header class="bar"><a class="brand" href="/"><img src="/icon-192.png" width="32" height="32" alt="">遊台北</a><span><a href="/guide">旅遊指南</a>${swap}<a class="btn" href="/signin">登入</a></span></header><div class="sky" role="presentation"></div>`;
+  const foot = en
+    ? '<p class="join">With a free account you can see live MRT and bus arrivals, find the nearest toilet, save places and plan a day.<a class="btn" href="/signup">Create a free account</a></p><p><a href="/en">Home</a> · <a href="/en/guide">Taipei guide</a> · <a href="/en/routes">Routes</a> · <a href="/download">Android app</a> · <a href="/support">Contact</a></p></main>'
+    : (readable ? '<p class="join">註冊後可以看捷運公車即時到站、把店家收進清單、用 AI 排行程。<a class="btn" href="/signup">免費註冊</a></p>' : '')
+      + '<p><a href="/">遊台北首頁</a> · <a href="/guide">台北旅遊指南</a> · <a href="/download">下載 App</a> · <a href="/about">關於</a> · <a href="/support">客服</a></p></main>';
+  const body = `<main id="seo" class="seo">${bar}<h1>${esc(seo.heading)}</h1>${seo.html}${foot}`;
   if (readable) {
     // 登入過的人才載入 App；指南頁沒有對應的 App 畫面，一律顯示網頁
-    const gate = isGuide(url.pathname) ? '' : "<script>(function(){var t;try{t=localStorage.getItem('yotaipei.session_token')}catch(e){}if(!t)return;document.documentElement.classList.remove('read');var s=document.createElement('script');s.src='composeApp.js';document.head.appendChild(s)})()</script>";
-    html = html.replace(/<html([^>]*)>/i, '<html$1 class="read">').replace(/<script[^>]*src="composeApp\.js"[^>]*><\/script>/i, () => gate);
+    // 從英文頁註冊的人，App 也先用英文；自己選過語言的不動
+    const gate = en ? "<script>try{if(!localStorage.getItem('yotaipei.lang'))localStorage.setItem('yotaipei.lang','en')}catch(e){}</script>" : isGuide(url.pathname) ? '' : "<script>(function(){var t;try{t=localStorage.getItem('yotaipei.session_token')}catch(e){}if(!t)return;document.documentElement.classList.remove('read');var s=document.createElement('script');s.src='composeApp.js';document.head.appendChild(s)})()</script>";
+    // 瀏覽器語言沒有中文的訪客，第一次來首頁先看英文版；登入過或自己選了中文的不轉
+    const toEn = seo.toEnglish ? "<script>try{if(!localStorage.getItem('yotaipei.session_token')&&localStorage.getItem('yotaipei.lang')!=='zh')location.replace('/en')}catch(e){}</script>" : '';
+    html = html.replace(/<html([^>]*)>/i, '<html$1 class="read">').replace(/<script[^>]*src="composeApp\.js"[^>]*><\/script>/i, () => toEn + gate);
+    if (en) html = html.replace(/<html[^>]*>/i, '<html lang="en" class="read">');
   }
   return html
     .replace(/<title>[\s\S]*?<\/title>/i, '')
@@ -305,6 +326,7 @@ export async function sitemap(db, env = {}) {
     '/', '/explore', '/posts', '/transit', '/essentials', '/rain', '/themes', '/magazine', '/night-markets', '/sos', '/help-card',
     '/tax-refund', '/departure', '/wheel', '/gacha', '/download', '/map', '/nearby', '/radio', '/about', '/changelog', '/support', '/privacy', '/terms',
     '/guide', ...Object.entries(index).filter(([, t]) => t.length).flatMap(([s, t]) => [`/guide/${s}`, ...t.map((x) => `/guide/${s}/${x}`)]),
+    ...await enUrls(db),
     ...FACILITY_TYPES.map((f) => `/${f}`),
     ...MAGAZINE.map((a) => `/magazine/${a.id}`),
     ...NIGHT_MARKETS.map((m) => `/night-markets/${m.id}`),

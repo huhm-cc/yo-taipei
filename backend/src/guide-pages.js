@@ -11,22 +11,28 @@ export const MIN_ITEMS = 6;
 const LIMIT = 40;
 
 export const TOPICS = [
-  { id: 'food', zh: '美食', unit: '家', cats: ['restaurant', 'food', 'fastfood', 'stall'], intro: '餐廳與小吃' },
-  { id: 'cafe', zh: '咖啡廳', unit: '家', cats: ['cafe'], intro: '咖啡館' },
-  { id: 'dessert', zh: '甜點', unit: '家', cats: ['dessert', 'bakery'], intro: '甜點、冰品與烘焙店' },
-  { id: 'drinks', zh: '手搖飲', unit: '家', cats: ['drink'], intro: '手搖飲與茶飲店' },
-  { id: 'bar', zh: '酒吧', unit: '家', cats: ['bar'], intro: '酒吧與小酒館' },
-  { id: 'sights', zh: '景點', unit: '個', cats: ['attraction', 'landmark', 'temple', 'park', 'museum', 'gallery', 'market'], sight: true, intro: '景點、寺廟、公園與展館' },
-  { id: 'museum', zh: '博物館與展覽', unit: '個', cats: ['museum', 'gallery'], intro: '博物館、美術館與藝廊' },
-  { id: 'stay', zh: '住宿', unit: '家', cats: ['hotel', 'hostel'], intro: '飯店、旅館與民宿' },
-  { id: 'shopping', zh: '逛街購物', unit: '家', cats: ['mall', 'bookstore', 'market'], intro: '百貨、書店與市場' },
+  { id: 'food', zh: '美食', en: 'Food', unit: '家', cats: ['restaurant', 'food', 'fastfood', 'stall'], intro: '餐廳與小吃' },
+  { id: 'cafe', zh: '咖啡廳', en: 'Cafes', unit: '家', cats: ['cafe'], intro: '咖啡館' },
+  { id: 'dessert', zh: '甜點', en: 'Desserts and bakeries', unit: '家', cats: ['dessert', 'bakery'], intro: '甜點、冰品與烘焙店' },
+  { id: 'drinks', zh: '手搖飲', en: 'Bubble tea and drinks', unit: '家', cats: ['drink'], intro: '手搖飲與茶飲店' },
+  { id: 'bar', zh: '酒吧', en: 'Bars', unit: '家', cats: ['bar'], intro: '酒吧與小酒館' },
+  { id: 'sights', zh: '景點', en: 'Things to see', unit: '個', cats: ['attraction', 'landmark', 'temple', 'park', 'museum', 'gallery', 'market'], sight: true, intro: '景點、寺廟、公園與展館' },
+  { id: 'museum', zh: '博物館與展覽', en: 'Museums and galleries', unit: '個', cats: ['museum', 'gallery'], intro: '博物館、美術館與藝廊' },
+  { id: 'stay', zh: '住宿', en: 'Hotels and hostels', unit: '家', cats: ['hotel', 'hostel'], intro: '飯店、旅館與民宿' },
+  { id: 'shopping', zh: '逛街購物', en: 'Shopping', unit: '家', cats: ['mall', 'bookstore', 'market'], intro: '百貨、書店與市場' },
 ];
+
+const DISTRICT_EN = { zhongzheng: 'Zhongzheng', datong: 'Datong', zhongshan: 'Zhongshan', songshan: 'Songshan', daan: "Da'an", wanhua: 'Wanhua', xinyi: 'Xinyi', shilin: 'Shilin', beitou: 'Beitou', neihu: 'Neihu', nangang: 'Nangang', wenshan: 'Wenshan' };
+const TYPE_EN = {
+  restaurant: 'Restaurant', food: 'Restaurant', fastfood: 'Casual food', stall: 'Food stall', cafe: 'Cafe', dessert: 'Dessert shop', bakery: 'Bakery', drink: 'Drinks shop', bar: 'Bar',
+  attraction: 'Sight', landmark: 'Landmark', temple: 'Temple', park: 'Park', museum: 'Museum', gallery: 'Gallery', market: 'Market', hotel: 'Hotel', hostel: 'Hostel', mall: 'Shopping mall', bookstore: 'Bookshop',
+};
 
 /** 所有地方：全台北、12 行政區、商圈 */
 export const SPOTS = [
-  { id: 'taipei', kind: 'city', zh: '台北' },
-  ...Object.entries(DISTRICT_CENTERS).map(([id, [lat, lng]]) => ({ id: `${id}-district`, kind: 'district', district: id, zh: `台北${DISTRICT_ZH[id]}`, lat, lng })),
-  ...AREAS.map((a) => ({ id: a.id, kind: 'area', zh: a.nameZh, lat: a.lat, lng: a.lng, r: a.r })),
+  { id: 'taipei', kind: 'city', zh: '台北', en: 'Taipei' },
+  ...Object.entries(DISTRICT_CENTERS).map(([id, [lat, lng]]) => ({ id: `${id}-district`, kind: 'district', district: id, zh: `台北${DISTRICT_ZH[id]}`, en: `${DISTRICT_EN[id]} District`, lat, lng })),
+  ...AREAS.map((a) => ({ id: a.id, kind: 'area', zh: a.nameZh, en: a.nameEn, lat: a.lat, lng: a.lng, r: a.r })),
 ];
 
 const norm = (s) => String(s || '').toLowerCase().replace(/[\s·・\-()（）]/g, '');
@@ -73,6 +79,38 @@ export function hoursZh(raw) {
   return out.join('、');
 }
 
+export function hoursEn(raw) {
+  const w = raw ? weekTable(raw) : null;
+  if (!w || w.length !== 7 || !w.some(Boolean)) return null;
+  const say = (x) => (x === '24h' ? 'open 24 hours' : x ? x.replace(/、/g, ', ') : 'closed');
+  if (w.every((x) => x === w[0])) return w[0] === '24h' ? 'Open 24 hours' : `Daily ${say(w[0])}`;
+  const d = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  const out = [];
+  for (let i = 0; i < 7;) {
+    let j = i;
+    while (j < 6 && w[j + 1] === w[i]) j++;
+    out.push(`${d[i]}${j > i ? `–${d[j]}` : ''} ${say(w[i])}`);
+    i = j + 1;
+  }
+  return out.join('; ');
+}
+
+const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+/** 英文名稱；店名本身就是英文的直接用，沒有就回傳 null */
+export function enName(r) {
+  const n = String(r.name_en || '').trim();
+  if (n && !CJK.test(n)) return n;
+  return /[A-Za-z]{2}/.test(r.name || '') && !CJK.test(r.name) ? r.name : null;
+}
+/** 英文頁用的一筆地點 */
+export function enItem(r, stations) {
+  const p = mapPlace(r, { stations });
+  return {
+    id: p.id, name: enName(r) || p.name, zh: p.name, type: TYPE_EN[r.category] || 'Place', address: p.address, hours: hoursEn(p.hours),
+    desc: CJK.test(p.descEn) ? '' : p.descEn, mrt: p.mrt?.nameEn && p.mrt.distanceM <= 1200 ? { name: p.mrt.nameEn, m: p.mrt.distanceM } : null,
+  };
+}
+
 /** 算出一個地方所有主題的清單（背景工作用，見 scripts/build-guides.mjs） */
 async function buildSpot(db, spot, stations) {
     const curated = (await loadPlaces(db)).filter((r) => Number.isFinite(r.lat) && inSpot(spot, r));
@@ -82,6 +120,7 @@ async function buildSpot(db, spot, stations) {
       shops = (await db.all(q.sql, q.args)).filter((r) => inSpot(spot, r));
     }
     const topics = {};
+    const english = {};
     for (const t of TOPICS) {
       const names = new Set();
       const rows = [];
@@ -91,6 +130,8 @@ async function buildSpot(db, spot, stations) {
         names.add(k);
         rows.push(r);
       }
+      const en = rows.filter(enName);
+      if (en.length >= MIN_ITEMS) english[t.id] = en.sort((a, b) => (b.desc_en ? 1 : 0) - (a.desc_en ? 1 : 0)).slice(0, LIMIT).map((r) => enItem(r, stations));
       topics[t.id] = {
         total: rows.length,
         items: rows.slice(0, LIMIT).map((r) => {
@@ -99,7 +140,7 @@ async function buildSpot(db, spot, stations) {
         }),
       };
     }
-    return topics;
+    return { topics, english };
 }
 
 const save = (id, data) => ({ sql: 'INSERT INTO guides (id, data_json, updated_at) VALUES (?, ?, ?) ON CONFLICT(id) DO UPDATE SET data_json = excluded.data_json, updated_at = excluded.updated_at', args: [id, JSON.stringify(data), Date.now()] });
@@ -108,13 +149,15 @@ const save = (id, data) => ({ sql: 'INSERT INTO guides (id, data_json, updated_a
 export async function buildGuides(db, env) {
   const stations = await stationsFor(env || {});
   const index = {};
+  const indexEn = {};
   for (const spot of SPOTS) {
-    const topics = await buildSpot(db, spot, stations);
+    const { topics, english } = await buildSpot(db, spot, stations);
     index[spot.id] = TOPICS.filter((t) => topics[t.id].total >= MIN_ITEMS).map((t) => t.id);
-    await db.many([save(spot.id, topics)]);
+    indexEn[spot.id] = Object.keys(english);
+    await db.many([save(spot.id, topics), save(`en:${spot.id}`, english)]);
   }
-  await db.many([save('index', index)]);
-  return { index, stations: stations?.length || 0 };
+  await db.many([save('index', index), save('en:index', indexEn)]);
+  return { index, indexEn, stations: stations?.length || 0 };
 }
 
 const read = (db, id) => edgeCached(`guide3:${id}`, 3600, async () => {
@@ -126,6 +169,10 @@ const read = (db, id) => edgeCached(`guide3:${id}`, 3600, async () => {
 export const spotData = (db, spot) => read(db, spot.id);
 /** { 地方: [內容足夠的主題…] }；首頁連結與 sitemap 都用這份 */
 export const guideIndex = (db) => read(db, 'index');
+
+/** 英文頁：{ 主題: [地點…] }（只有數量足夠的主題）與索引 */
+export const spotDataEn = (db, spot) => read(db, `en:${spot.id}`);
+export const guideIndexEn = (db) => read(db, 'en:index');
 
 /** 地址或座標落在哪個商圈／行政區 → 麵包屑與「附近還有」連結 */
 export function spotOf(r) {

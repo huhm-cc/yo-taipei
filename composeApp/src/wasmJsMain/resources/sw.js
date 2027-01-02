@@ -46,7 +46,7 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     fetch(req, hashed ? undefined : { cache: 'no-cache' })
       .then((res) => {
-        if (res.ok && (isPage || /\.(js|wasm|css|png|ttf|otf|json|webmanifest|cvr|xml)$/.test(url.pathname))) {
+        if (res.ok && !(isPage && /^\/(en|guide)(\/|$)/.test(url.pathname)) && (isPage || /\.(js|wasm|css|png|ttf|otf|json|webmanifest|cvr|xml)$/.test(url.pathname))) {
           const copy = res.clone();
           caches.open(CACHE).then((c) => c.put(isPage ? '/index.html' : req, copy)).catch(() => {});
         }

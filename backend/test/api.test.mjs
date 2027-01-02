@@ -701,6 +701,7 @@ test('seo: per-url titles, place structured data, sitemap, robots', async () => 
   assert.match((await seoFor('/night-markets/shilin', '', db)).title, /士林夜市/);
   // 指南頁與給未登入者看的網頁
   for (let i = 0; i < 8; i++) await db.all("INSERT OR REPLACE INTO shops (id, source, name, category, grp, address, hours, lat, lng, created_at, updated_at) VALUES (?,'osm',?,'cafe','food','臺北市大安區永康街1號','Mo-Fr 10:00-18:00',25.0321,121.5296,1,1)", [`shop-g${i}`, `指南咖啡${i}`]);
+  for (let i = 0; i < 8; i++) await db.all("INSERT OR REPLACE INTO shops (id, source, name, name_en, category, grp, address, hours, lat, lng, created_at, updated_at) VALUES (?,'osm',?,?,'cafe','food','臺北市大安區永康街2號','Mo-Fr 10:00-18:00',25.0321,121.5296,1,1)", [`shop-e${i}`, `英文咖啡${i}`, `Yong Cafe ${i}`]);
   await buildGuides(db, env);
   const g = await seoFor('/guide/yongkang/cafe', '', db);
   assert.equal(g.status, 200); assert.match(g.title, /永康街咖啡廳/); assert.match(g.html, /指南咖啡3/); assert.match(g.html, /週一至週五 10:00–18:00、週六至週日 休息/);
@@ -713,7 +714,21 @@ test('seo: per-url titles, place structured data, sitemap, robots', async () => 
   assert.match(at('/place/x'), /class="read"/); assert.match(at('/place/x'), /session_token/);
   assert.doesNotMatch(at('/guide/yongkang/cafe'), /composeApp\.js/);
   assert.match(at('/signup'), /src="composeApp\.js"><\/script>/); assert.doesNotMatch(at('/signup'), /class="read"/);
+  // 英文頁
+  const e = await seoFor('/en/guide/yongkang/cafe', '', db, env);
+  assert.equal(e.title, 'Cafes in Yongkang Street, Taipei | YoTaipei'); assert.match(e.html, /Yong Cafe 3/); assert.match(e.html, /Mon–Fri 10:00–18:00; Sat–Sun closed/);
+  assert.doesNotMatch(e.html, /指南咖啡/); assert.equal(e.alt, '/guide/yongkang/cafe');
+  const enHtml = injectSeo(shell, e, new URL('https://yotp.huhm.cc/en/guide/yongkang/cafe'));
+  assert.match(enHtml, /<html lang="en" class="read">/); assert.match(enHtml, /hreflang="zh-Hant-TW" href="https:\/\/yotp\.huhm\.cc\/guide\/yongkang\/cafe"/); assert.doesNotMatch(enHtml, /composeApp\.js/);
+  assert.equal((await seoFor('/guide/yongkang/cafe', '', db, env)).alt, '/en/guide/yongkang/cafe');
+  for (const p of ['/en', '/en/guide', '/en/routes', '/en/routes/first-night', '/en/routes/rainy-day', '/en/routes/old-taipei', '/en/night-markets', '/en/stories', '/en/stories/beitou', '/en/help-card', '/en/place/shop-e1', `/en/place/${place.id}`]) assert.equal((await seoFor(p, '', db, env)).status, 200, p);
+  for (const p of ['/en/nope', '/en/place/nope', '/en/routes/nope', '/en/guide/nowhere']) assert.equal((await seoFor(p, '', db, env)).status, 404, p);
+  const home = await seoFor('/', '', db, env);
+  const root = new URL('https://yotp.huhm.cc/');
+  assert.doesNotMatch(injectSeo(shell, home, root), /replace\('\/en'\)/);
+  assert.match(injectSeo(shell, { ...home, toEnglish: true }, root), /replace\('\/en'\)/);
   const map = await sitemap(db);
+  assert.match(map, /\/en\/guide\/yongkang\/cafe/);
   assert.match(map, /guide\/yongkang\/cafe/);
   assert.match(map, /<loc>https:\/\/yotp\.huhm\.cc\/toilet<\/loc>/);
   assert.ok((map.match(/<url>/g) || []).length > 500);
